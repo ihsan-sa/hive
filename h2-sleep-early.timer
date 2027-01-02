@@ -1,0 +1,10 @@
+[Unit]
+Description=Hive early shortening, every minute, so a chat asleep for 180-250 s is always seen (hive-meta L234e)
+
+[Timer]
+OnBootSec=2min
+OnUnitActiveSec=1min
+AccuracySec=5s
+
+[Install]
+WantedBy=timers.target

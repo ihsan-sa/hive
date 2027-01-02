@@ -102,11 +102,21 @@ def touched_by(path, blob):
 
 def live_file(who): return f"{LIVE}/{who}.json"
 
+def run_at(who):
+    """when this agent's run began ("" with no run record): the name of the run, since every wake writes a new one"""
+    try:
+        with open(H + "/run/" + who + ".json") as f: return str(json.load(f).get("at") or "")
+    except (OSError, ValueError, AttributeError): return ""
+
 def load(who):
-    """the searches still open for this agent: {"live": [entry], "tester": bool}"""
+    """the searches still open for this agent: {"live": [entry], "tester": bool, "tester_run": run_at}
+    The test mark holds for the run that earned it. Until 2027-01-02 it stayed for the agent's whole life: 124 agents carried one, which left
+    396 ordinary searches since 12-15 out of the counts (projects/hive-meta/k277/read.py) and gave those agents no reworded-search help (hive-meta K277)."""
     try:
         st = json.load(open(live_file(who)))
-        return st if isinstance(st.get("live"), list) else {"live": []}
+        if not isinstance(st.get("live"), list): return {"live": []}
+        if st.get("tester") and st.get("tester_run") != run_at(who): st.pop("tester"); st.pop("tester_run", None)
+        return st
     except (OSError, ValueError, AttributeError): return {"live": []}
 
 def save(who, st):
@@ -203,7 +213,7 @@ def observe(who, p):
     if not reads and not os.path.exists(live_file(who)) and "projects/kb-search" not in json.dumps(inp): return
     st = load(who); blob = json.dumps(inp) if ok and "HIVE_MESSAGE" not in json.dumps(inp) else ""; now = time.time()   # a post's text only names files
     tester = "projects/kb-search" in blob and not st.get("tester")   # runs on the search project: their searches are tests (logruler leaves them out)
-    if tester: st["tester"] = True
+    if tester: st["tester"] = True; st["tester_run"] = run_at(who)
     for e in st["live"]:
         if e["calls"] < 0: e["calls"] = 0; continue
         e["calls"] += 1

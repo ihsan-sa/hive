@@ -285,6 +285,40 @@ def web_reads(transcript):
     return []
 
 
+# A buying answer that walks past the best-deal check: the shortlist skill is loaded, the post names several prices, a person's
+# post woke this run, and nothing since the skill was loaded went through `shop draft`. Test chat 0101233738a3 (01-02) had read the
+# written step and still sent its pick with a plain `hive post` (friction D112). Once per session: a follow-up isn't asked again.
+SHOP = Path.home() / "modules/bin/shop"
+SHOP_DRAFT = re.compile(r"\bshop\s+draft\b")
+PRICE = re.compile(r"\$\s?\d")
+SHOP_BACK = 120   # tool uses; the longest of 8 real runs took 42 from loading the skill to its first priced answer
+
+
+def person_waits():
+    """True when a post of the person's (or a test round's) woke this run, as modules/shop/draft.mjs reads it."""
+    try: run = json.loads((Path.home() / "run" / f"{os.environ['HIVE_NAME']}.json").read_text())
+    except (KeyError, OSError, ValueError): return False
+    return bool(run.get("person_ask") or any(x in ("person", "person-test") for x in [run.get("from"), *(p.get("from") for p in run.get("slept") or [])]))
+
+
+def unchecked_pick(transcript):
+    """True when the shortlist skill was loaded in the last SHOP_BACK tool uses and no `shop draft` ran since."""
+    seen = 0
+    for line in lines_back(transcript):
+        if b'"tool_use"' not in line: continue
+        try: m = json.loads(line.decode(errors="replace"))
+        except ValueError: continue
+        if m.get("type") != "assistant": continue
+        for b in reversed((m.get("message") or {}).get("content") or []):
+            if not isinstance(b, dict) or b.get("type") != "tool_use": continue
+            seen += 1
+            if seen > SHOP_BACK: return False
+            inp = b.get("input") or {}
+            if b.get("name") == "Bash" and SHOP_DRAFT.search(inp.get("command") or ""): return False
+            if b.get("name") == "Skill" and inp.get("skill") == "shortlist": return True
+    return False
+
+
 FIXED = {}   # the tool input to run instead, when main() changed it and nothing refuses the call
 
 def main():
@@ -318,6 +352,12 @@ def main():
             r = once(cmd + "#close", "This post tells someone their answer is \"close\" or \"almost there\". Work out the gap first: only say close if their number is within about 1% of the right one. "
                      "If it is further off, say plainly that it is not right, name the mistake, and let them see the correct steps (the year-by-year numbers) before or instead of any praise. "
                      "If it really is close, send the same post again and it goes through.", "close")
+            if r: return r
+        if (any(len(t) >= LONG and len(PRICE.findall(t)) >= 3 for t in posts) and not SHOP_DRAFT.search(cmd) and SHOP.exists()
+                and person_waits() and unchecked_pick(d["transcript_path"])):
+            r = once(d["transcript_path"] + "#shop", "This answer names prices for the person and skips the check that reads it first: no dead or sold-out link, no model left out of the table. "
+                     "Send the same post through it: `~/modules/bin/shop draft --lineup \"MODEL A; MODEL B; MODEL C\" --lineup-page MAKERS_LIST_URL -- hive post --thread THREAD <<'HIVE_MESSAGE'` "
+                     "(`--no-lineup \"why\"` when they asked about one exact thing). If this post isn't about what to buy, send it again and it goes through.", "shop-draft")
             if r: return r
         if says(HEDGE, posts, cmd) and web_reads(d["transcript_path"]):
             return once(cmd + "#count", "This post gives a count as \"about N\" or \"on my count\". For a counting question, quote a page that states each number "

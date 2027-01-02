@@ -288,6 +288,41 @@ def paused_untiered_note(text, thread):
             f"`hive tier pause N --post {pid} --why ...`): `hive tier set {thread} N --post {pid}` for this thread alone{whole}. "
             f"Note the tier on the pause's line in kb/priorities.md.")
 
+READER_NAME = re.compile(r"[a-z][0-9a-f]{4}|reviewer|new|opus|sonnet|haiku|fable")
+# What a Waiting: line says when all it waits for is somebody's read: "a51b5's review", "`abd46` to read the patch", "your ruling", "the reviewer's verdict".
+READER_WAIT = re.compile(r"(?:\b(?:[a-z][0-9a-f]{4}|reviewer|reader|agent)`?(?:['\u2019]s)?|\byour|\bthe)[ \t]+(?:(?:to|second|exact|next)[ \t]+)*"
+                         r"(?:reviews?|re-?reads?|reads?|approval|approves?|rul(?:ing|es?)|verdict|look|answer|yes)\b|\b(?:[a-z][0-9a-f]{4}|your|reader)`?(?:['\u2019]s)?[ \t]+reading\b", re.I)
+# ... and what makes the same line a long wait as well, or one the run is already sitting out.
+LONG_WAIT = re.compile(r"\b(?:tests?|runs?|parts|builds?|gate|batch|reminder|timer|night\w*|tonight|tomorrow|person|live|merges?|land-pr|hours?|20\d\d-\d\d|"
+                       r"(?:january|february|march|april|may|june|july|august|september|october|november|december)[ \t]+\d)\b", re.I)
+READER_AGAIN_S = 1800   # a second such post this soon, with no answer yet, comes from a run that has done its waiting: it ends as asked
+
+def reader_wait_note(text, to, me, thread, ending=False):
+    """A hint when an agent's post asks another agent for a read and its last line waits for nothing else; with `--end` the run is kept on.
+    hive-meta R139b: from 12-28 to 01-02, 67 posts ended on such a line, 31 of them with --end, and 56 had their answer within 10 minutes;
+    a run that had already ended left its work where it stood, and 6 of 26 such runs were graded partial. Silent when the line also waits for a test run, a gate, a date or
+    the person, and when the same agent was told in this thread in the last 30 minutes and nobody has answered yet. None on any error."""
+    try:
+        others = [n for n in dict.fromkeys(str(t).lstrip("@").lower() for t in to) if n != me and READER_NAME.fullmatch(n)]
+        if not others or not HASH_NAME.fullmatch(me or ""): return None
+        lines = [l.strip().strip("*_ ").strip() for l in (text or "").strip().splitlines() if l.strip()]
+        while len(lines) > 1 and re.fullmatch(r"(?:@[\w.-]+[\s,.]*)+", lines[-1]): lines.pop()
+        if not lines or not lines[-1].lower().startswith("waiting:"): return None
+        first = re.split(r"[.;](?:\s|$)", lines[-1], maxsplit=1)[0]   # "... w3ab8's review. Then I run the tests": the tests come after
+        if not READER_WAIT.search(first) or LONG_WAIT.search(first): return None
+        log = STATE / "reader-wait.jsonl"
+        try: told = [r for r in map(json.loads, log.read_text().splitlines()[-200:]) if r["from"] == me and r["thread"] == thread]
+        except (OSError, ValueError, KeyError, TypeError): told = []
+        if told and time.time() - told[-1]["at"] < READER_AGAIN_S:
+            seen = [str(q.get("from", "")).lower() for q in thread_posts(thread)]
+            ids = [q.get("id") for q in thread_posts(thread)]
+            after = seen[ids.index(told[-1]["post"]) + 1:] if told[-1]["post"] in ids else []
+            if not any(n != me and HASH_NAME.fullmatch(n) for n in after): return None
+    except Exception: return None
+    kept = "--end did not end this run. " if ending else ""
+    return (f"hive post: {kept}An agent asked for a read mostly answers within 10 minutes (56 of 67, median 4). Wait for it in this run, then finish "
+            f"the step: `hive wait --thread {thread} --timeout 590` (give the Bash call timeout 600000). If nothing came by then, end your turn: the answer wakes you.")
+
 ASK_WORDS = re.compile(r"\b(please|can you|could you|would you|next step for you|over to you)\b", re.I)
 ASKED_NAME = r"`@?([a-z][0-9a-f]{4}|rootwarden|warden)`"   # an agent code, or a named agent people ask for rulings and root work
 DO_VERBS = ("fix|add|check|build|make|take|run|send|restart|look|review|update|write|post|merge|remove|drop|test|measure|tell|cover|close|"
@@ -1098,9 +1133,11 @@ def cmd_post(a):
     if mem: p["text"], p["memory"] = mem
     reason = chat_reason(p) if HASH_NAME.fullmatch(str(p["from"]).lower()) and not a.as_ else None
     if reason: p["text"], p["reason"] = reason[0], reason[1]
+    reader_note = None if a.as_ else reader_wait_note(text, to, str(p["from"]).lower(), p["thread"], getattr(a, "end", False))
     if getattr(a, "end", False):  # the run's last act: the hook ends the run here, with no further model call, if nothing holds the stop
         import inbox
-        if inbox.has_stop_line(text): p["end"] = True
+        if inbox.has_stop_line(text):
+            if not reader_note: p["end"] = True
         else: print("--end ignored: the post's last line must start Done:, Blocked:, Needs the person:, Waiting:, Told to stop: or Next:. The run carries on.", flush=True)
     if a.routed: p["routed"] = True
     # The person's "Interrupt" (the dash's button beside Send): the starter ends the agent's current step when it cleanly can (starter.interrupt_step),
@@ -1182,6 +1219,11 @@ def cmd_post(a):
             with open(STATE / "held-tier-notes.jsonl", "a") as f: f.write(json.dumps({"at": time.time(), "post": pid, "from": me, "thread": p["thread"], "to": list(dict.fromkeys(to))}) + "\n")
         except Exception: pass
     if not a.as_ and HASH_NAME.fullmatch(me or "") and (w := paused_untiered_note(text, p["thread"])): print(w, file=sys.stderr, flush=True)
+    if reader_note:
+        print(reader_note, file=sys.stderr, flush=True)
+        try:  # read back by reader_wait_note, and by the reading of R139b
+            with open(STATE / "reader-wait.jsonl", "a") as f: f.write(json.dumps({"at": time.time(), "post": pid, "from": me, "thread": p["thread"], "end": bool(getattr(a, "end", False))}) + "\n")
+        except OSError: pass
     if not a.as_ and HASH_NAME.fullmatch(me or "") and (w := unwoken_ask_note(text, list(dict.fromkeys(to)), me, p["thread"])): print(w, file=sys.stderr, flush=True)
     if (w := effort_hint(to, a)): print(w, file=sys.stderr)
     # K145: an agent's question to another agent gets the kb's top 3 after it is posted, so the post never waits on the search
@@ -3484,7 +3526,7 @@ p.add_argument("--card-done", dest="card_done", action="append", metavar="FOCUS:
 p.add_argument("--card-lead", dest="card_lead", metavar="TEXT", help="with --card-line: also rewrite the card's In short")
 p.add_argument("--track", metavar="FOCUS/ID", help="after posting, file this one post under the track FOCUS/ID (hive focus track FOCUS lists them): it reads on the track's lane while its chat stays where it is; the post is tagged track:FOCUS/ID")
 p.add_argument("--status", metavar="TEXT", help="after posting, set the thread's status bar to TEXT (lines split on newlines or \\n), as hive status THREAD does; the post's stop line is put last by itself")
-p.add_argument("--end", action="store_true", help="this post is the run's last act: end the run here with no further model call, unless something holds the stop (it needs the stop line as last line; anything after it in the same command still runs)")
+p.add_argument("--end", action="store_true", help="this post is the run's last act: end the run here with no further model call, unless something holds the stop or the post only waits for another agent's read (it needs the stop line as last line; anything after it in the same command still runs)")
 p.add_argument("--tag", action="append", metavar="KIND:ID", help="tag the post (repeatable): focus:site, agent:a5c83, thread:release-train. The thread's focus and the agents and threads named are added by themselves; hive search tag:focus:site finds them")
 p.add_argument("--interrupt", action="store_true", help="for the person: a running agent named gets this now; a long command it is waiting on is stopped when that can be done cleanly")
 p.add_argument("text", nargs="*"); p.set_defaults(f=cmd_post)

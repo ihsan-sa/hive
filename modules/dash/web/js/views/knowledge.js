@@ -29,10 +29,11 @@ async function fetchPath(path, ctx) {
   ctx.update();
 }
 async function loadHome(ctx) { try { K.home = await jget("/api/kb/home"); } catch (e) { K.home = K.home || { failed: true }; } ctx.update(); }
-// "old": the server is still reading the notes and sent the list it had. Ask once more when it has had time to finish.
+// "old": the server is still reading the notes and sent the list it had. Ask again when it has had time to finish, three times at most: the first read after a restart took up to 19 s (Jan 2).
 function askAgain(ctx, old) {
-  if (old && !K.mapOld) setTimeout(() => { K.mapAt = 0; loadMap(ctx); }, 5000);
-  K.mapOld = !!old;
+  const wait = old && [5000, 10000, 20000][K.mapOld || 0];
+  if (wait) setTimeout(() => { K.mapAt = 0; loadMap(ctx); }, wait);
+  K.mapOld = old ? (K.mapOld || 0) + 1 : 0;
 }
 // The notes map: every note under ~/kb with its topic, size, age and links. The server keeps it a minute; so does this page.
 async function loadMap(ctx) {

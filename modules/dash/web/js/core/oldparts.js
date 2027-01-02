@@ -28,11 +28,13 @@ async function one(jget, c, path, [from, upto, tag]) {
   if (c && v.start === from && v.offset === upto) c.put(key, new Response(JSON.stringify(v), { headers: { "content-type": "application/json" } })).catch(() => {});   // a full device: it is read again next time
   return v;
 }
+/** What the parts before those bytes are called. Asked for on its own as soon as the first read says where they end: the page's first draw comes next, and the answer can be on its way meanwhile. */
+export const partNames = (jget, boardUpto, logUpto) => jget(`/api/old-parts?board=${boardUpto}&log=${logUpto}&short=1`);
 /** The board's and the log's items before those bytes, as [{items}, {items}], null for one whose upto is 0. may(): whether this sign-in may keep them. */
-export async function oldParts(jget, boardUpto, logUpto, may) {
+export async function oldParts(jget, boardUpto, logUpto, may, names = null) {
   const all = [["/api/board", boardUpto], ["/api/log", logUpto]], whole = () => Promise.all(all.map(([p, n]) => n ? jget(`${p}?from=0&upto=${n}`) : null));
   const c = await openParts(may);   // null: the same parts, none kept
-  let v; try { v = await jget(`/api/old-parts?board=${boardUpto}&log=${logUpto}&short=1`); } catch (e) { return whole(); }
+  let v; try { v = await (names || partNames(jget, boardUpto, logUpto)); } catch (e) { return whole(); }
   const lists = [v.board, v.log]; if (!lists.every(Array.isArray)) return whole();
   const jobs = [], out = all.map(() => []);
   all.forEach(([p, n], i) => {

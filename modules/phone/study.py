@@ -346,10 +346,12 @@ def _dark(g):
     p = np.pad(g, 1, mode="edge"); p = (p[:-2] + 2 * p[1:-1] + p[2:]) / 4; g = (p[:, :-2] + 2 * p[:, 1:-1] + p[:, 2:]) / 4
     c = -_most(-_most(g, 9), 9); return ((c - g) / np.maximum(c, 30)).astype(np.float32)
 def _warp(a, M):
-    """a seen after the move M (2x3, from a's pixels to the new ones)."""
+    """a seen after the move M (2x3, from a's pixels to the new ones; 3x3 for a camera that tipped)."""
     import numpy as np
-    h, w = a.shape; A = np.linalg.inv(np.vstack([M, [0, 0, 1]])); y, x = np.mgrid[0:h, 0:w].astype(np.float32)
-    u, v = (A[i, 0] * x + A[i, 1] * y + A[i, 2] for i in (0, 1)); i, j = np.floor(v).astype(int), np.floor(u).astype(int); ok = (i >= 0) & (j >= 0) & (i < h - 1) & (j < w - 1)
+    h, w = a.shape; A = np.linalg.inv(M if len(M) == 3 else np.vstack([M, [0, 0, 1]])); y, x = np.mgrid[0:h, 0:w].astype(np.float32)
+    u, v = (A[i, 0] * x + A[i, 1] * y + A[i, 2] for i in (0, 1))
+    if len(M) == 3: d = A[2, 0] * x + A[2, 1] * y + A[2, 2]; u, v = u / d, v / d
+    i, j = np.floor(v).astype(int), np.floor(u).astype(int); ok = (i >= 0) & (j >= 0) & (i < h - 1) & (j < w - 1)
     i, j = np.where(ok, i, 0), np.where(ok, j, 0); fy, fx = (v - i).astype(np.float32), (u - j).astype(np.float32)
     return np.where(ok, (a[i, j] * (1 - fx) + a[i, j + 1] * fx) * (1 - fy) + (a[i + 1, j] * (1 - fx) + a[i + 1, j + 1] * fx) * fy, 0), ok
 def _wide(m, r):
@@ -371,7 +373,7 @@ def _line_up(a, b):
         if best is None or q.flat[i] > best[0]: y, x = divmod(i, W); best = (q.flat[i], M, x - W * (x > W / 2), y - H * (y > H / 2))
     M = best[1].copy(); M[0, 2] = (M[0, 2] + best[2]) * k; M[1, 2] = (M[1, 2] + best[3]) * k
     T = 64
-    for reach in (12, 4):   # then patch by patch, and one move through all of them, without the patches that were written again
+    def patches(M, reach):   # where each 64 px patch of a's writing, moved by M, stands in b: [(its middle, how far off it is, how alike)]
         wa, _ = _warp(a, M); P = []
         for y in range(0, h - T + 1, T // 2):
             for x in range(0, w - T + 1, T // 2):
@@ -384,6 +386,9 @@ def _line_up(a, b):
                 sub = lambda l, c_, r: 0 if l + r - 2 * c_ >= 0 else .5 * (l - r) / (l + r - 2 * c_)
                 di = sub(cc[i - 1, j], cc[i, j], cc[i + 1, j]) if 0 < i < 2 * reach else 0; dj = sub(cc[i, j - 1], cc[i, j], cc[i, j + 1]) if 0 < j < 2 * reach else 0
                 P.append((x + T / 2, y + T / 2, j - reach + dj, i - reach + di, cc[i, j]))
+        return P
+    for reach in (12, 4):   # then patch by patch, and one move through all of them, without the patches that were written again
+        P = patches(M, reach)
         if len(P) < 4: return None
         P = np.array(P); P = P[P[:, 4] > .6]; x, y, dx, dy = P[:, :4].T; z, d = x + 1j * y, x + dx + 1j * (y + dy); rng = np.random.default_rng(0)
         if len(P) < 4: return None
@@ -397,6 +402,29 @@ def _line_up(a, b):
             else: r, t = np.linalg.lstsq(np.c_[z, o][use], d[use], rcond=None)[0]; m = np.array([[r.real - 1, -r.imag, t.real], [r.imag, r.real - 1, t.imag]])
             off = np.hypot(*(P[:, 2:4] - (P[:, :2] @ m[:, :2].T + m[:, 2])).T); use = off < tol
         D = np.vstack([m + np.array([[1, 0, 0], [0, 1, 0]]), [0, 0, 1]]); M = (D @ np.vstack([M, [0, 0, 1]]))[:2]
+    f = M, float(np.median(off)), float(use.mean())
+    if f[1] < .15 and f[2] > .92: return f
+    t = _tipped(M, patches, h, w); return t if t and t[1] < .5 * f[1] and t[2] >= f[2] else f
+def _tipped(M, patches, h, w):
+    """_line_up once more for a camera that tipped: one side of the board comes nearer, so no turn, size and shift fits all of it (1.5 degrees puts the picture's edge 8 px off). The move as 3x3, how far off the patches still are and how many fit; None: no such move fits either."""
+    import numpy as np
+    M = np.vstack([M, [0, 0, 1]]); rng = np.random.default_rng(0)
+    def rows(p, q): x, y, u, v = p[..., 0], p[..., 1], q[..., 0], q[..., 1]; o, z = np.ones_like(x), np.zeros_like(x); return np.concatenate([np.stack([x, y, o, z, z, z, -x * u, -y * u], -1), np.stack([z, z, z, x, y, o, -x * v, -y * v], -1)], -2), np.concatenate([u, v], -1)
+    for reach in (12, 6, 4):
+        P = np.array(patches(M, reach)).reshape(-1, 5); P = P[P[:, 4] > .6]
+        if len(P) < 8: return None
+        mid, size = (P[:, :2].max(0) + P[:, :2].min(0)) / 2, np.maximum(np.ptp(P[:, :2], axis=0) / 2, 1); n = np.array([[1 / size[0], 0, -mid[0] / size[0]], [0, 1 / size[1], -mid[1] / size[1]], [0, 0, 1]])   # n: the writing to -1 .. 1, so a board with one line on it is solved as well
+        p = (P[:, :2] - mid) / size; q = (P[:, :2] + P[:, 2:4] - mid) / size; i = rng.integers(0, len(P), (400, 4)); A, y = rows(p[i], q[i]); good = abs(np.linalg.det(A)) > 1e-3   # from four patches; the four most others agree with
+        if not good.any(): return None
+        def far(H):
+            s = np.concatenate([p, np.ones_like(p[:, :1])], 1) @ np.swapaxes(H, -1, -2)
+            with np.errstate(divide="ignore", invalid="ignore", over="ignore"): return np.hypot(*np.moveaxis((s[..., :2] / s[..., 2:] - q) * size, -1, 0))
+        H = np.linalg.solve(A[good], y[good][..., None])[..., 0]; e = far(np.concatenate([H, np.ones_like(H[:, :1])], 1).reshape(-1, 3, 3)); use = e[(e < 1.5).sum(1).argmax()] < 1.5
+        for tol in (1.5, 1, 1):
+            if use.sum() < 8 or np.ptp(P[use, 0]) < w / 4 or np.ptp(P[use, 1]) < h / 10: return None
+            A, y = rows(p[use], q[use]); H = np.append(np.linalg.lstsq(A, y, rcond=None)[0], 1).reshape(3, 3); off = far(H); use = off < tol
+        M = np.linalg.inv(n) @ H @ n @ M; M /= M[2, 2]
+        if np.hypot(*M[2, :2]) * w / 2 > .1: return None   # a tip of about 10 degrees: not the same view any more
     return M, float(np.median(off)), float(use.mean())
 def _box(a, r):
     """The sum within r pixels each way, in a square."""
@@ -427,7 +455,7 @@ def ink_changes(a, b):
     import numpy as np
     a, b = _dark(a), _dark(b); f = _line_up(a, b)
     if not f: return None
-    M, off, fit = f; wa, ok = _warp(a, M); ok = ~_wide(~ok, 6); ok[:16] = ok[-16:] = ok[:, :16] = ok[:, -16:] = False   # past the picture's rim nothing can be compared
+    M, off, fit = f; wa, ok = _warp(a, M); ok = ~_wide(~ok, 6 if len(M) == 2 else 12); ok[:16] = ok[-16:] = ok[:, :16] = ok[:, -16:] = False   # past the picture's rim nothing can be compared
     close = off < .3 and fit > .92 and _sharp_as(wa * ok, b * ok); over, wiped = _reshaped(wa, b, ok, close); new, gone = (b > .2) & ~_wide(wa > .09, 2) & ok | over, (wa > .2) & ~_wide(b > .09, 2) & ok
     C = 8; h, w = (v // C * C for v in a.shape); cell = lambda m: m[:h, :w].reshape(h // C, C, w // C, C).sum((1, 3)); n, g = cell(new), cell(gone); on = (n + g) >= 2; out = []; left = set(zip(*(map(int, v) for v in np.nonzero(on))))
     while left:
@@ -545,8 +573,9 @@ def ink_at(a, b, spots, back=False):
     out = []; wa, wb = (np.where(v > .1, v, 0) for v in f[7]); near = _wide(wa > 0, 3); gain = lambda m: wb[m].sum() / max(wa[m].sum(), 1e-9); all_ = gain(near)   # gain: what the light and the lens did to ink that was there before
     for x0, y0, x1, y1 in spots:
         P = np.array([[x, y, 1] for x in (x0, x1) for y in (y0, y1)], float)
-        if back: P[:, :2] = np.linalg.solve(f[3][:2, :2], (P[:, :2] - f[3][:2, 2]).T).T   # where the spot stood in a
-        P = P @ f[3].T; (u0, v0), (u1, v1) = P.min(0), P.max(0); q = tuple(int(round(max(0, v))) for v in (u0, v0, u1, v1))
+        M = f[3] if len(f[3]) == 3 else np.vstack([f[3], [0, 0, 1]]); to = lambda M, P: (q := P @ M.T) / q[:, 2:]
+        if back: P = to(np.linalg.inv(M), P)   # where the spot stood in a
+        P = to(M, P)[:, :2]; (u0, v0), (u1, v1) = P.min(0), P.max(0); q = tuple(int(round(max(0, v))) for v in (u0, v0, u1, v1))
         cut = lambda g: max(0, min(g[2], u1) - max(g[0], u0)) * max(0, min(g[3], v1) - max(g[1], v0)) >= .6 * (g[2] - g[0]) * (g[3] - g[1])
         at = (slice(q[1], q[3]), slice(q[0], q[2])); x, y = wa[at], wb[at]; old = x.sum(); by = np.zeros_like(near); by[max(0, q[1] - 40):q[3] + 40, max(0, q[0] - 80):q[2] + 80] = True; by[at] = False; by &= near   # by: the writing round the spot, for glare and a tipped camera
         alike = lambda x, y: (x * y).sum() / max(float(np.sqrt((x * x).sum() * (y * y).sum())), 1e-9); like = alike(x, y); enough = wa[by].sum() > 30; light = max(all_, gain(by) if enough else 0)
@@ -1076,7 +1105,9 @@ STUCK_GIVEN = (" If what belongs at their slip is a number or unit the problem a
 OPEN_READ = re.compile(r"\b(?:which|what)\b[^.?]*\b(?:letter|character|digit|number|sign|symbol)\b[^.?]*\?|\bread me\b[^.?]*\?", re.I)   # with WHICH_CHAR: the tutor asked what something on the board says
 INK_NEW = (" MEASURED by code, which laid this frame on the one where you asked that, so the camera and the light are taken out of it:"
            " since you asked, they wrote at {at} (px in this frame). All other ink is as it was. If the character you asked about stands in"
-           " there, they wiped it and wrote it again, whatever moved: that is their answer. Read it afresh now, by its strokes: plainly the"
+           " there, they wiped it and wrote it again, whatever moved: that is their answer. Read it afresh now, by its strokes. On this second writing a small or closed-up head no longer makes a p or a q unclear, nor a missing loop an l (i and j, u and v are judged as strictly as before: without a clear end or bottom still unclear):"
+           " a round part, bump or hook at the top of a stem that runs below the line is a p if it sits right of the stem and a q if it sits left, however small. A closed round part on the right stays a p when the stem ends in a little flick or foot to the right, as many hands write a p. With no round part on the right, a short stroke or tail that leaves the lower half of the stem to the right makes it a q. An open bump or hook on the right together with such a tail can be either: still unclear; a tall stroke that bends clearly to the right at its foot, like a letter l in print,"
+           " or has a loop, is an l; with a flag at the top, or straight to its end, it is a 1. Only a bare stroke whose foot bends just a little is still unclear. And a letter you take for neither the right one nor the one that looks like it (an l, a b or a g where a p or a q belongs) is misread: also still unclear. So: plainly the"
            " wrong one, mark it; plainly the right one, leave it, but if you now call that line right, aloud or with a tick, SAY also names the whole number (or the letter) you read there (\"I read forty-six, and that's right.\"), so they hear it if you read it wrong: never a bare \"That's right\"."
             " A digit that is still unclear the second time is no slip: if the shape could also be the right digit written badly (a 6 with its loop closed up, a 9 or a 7 in one quick stroke, a 1 with a long flag), it is"
             " still open: no mark, no hint, no second question, and wait for the result they write next."

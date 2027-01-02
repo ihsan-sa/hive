@@ -1,0 +1,11 @@
+[Unit]
+Description=Hive early shortening: shorten a sleeping chat while its 5-minute cache is warm (sleep_compact.py early; does nothing without ~/.hive/sleep_early.json)
+
+[Service]
+Type=oneshot
+Environment=PATH=%h/.local/bin:/usr/local/bin:/usr/bin:/bin
+Environment=TMPDIR=%h/.cache/hive-tmp
+Nice=15
+MemoryMax=3000M
+TimeoutStartSec=15min
+ExecStart=/usr/bin/python3 -I %h/core/sleep_compact.py early

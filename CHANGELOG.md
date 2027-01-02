@@ -6,6 +6,13 @@ A release can ship several times a day. A Hive installs each one as soon as it's
 
 ## Smaller fixes, 2027-01-01
 
+- Something on a project page that goes stale within a day or so can now come first on its to-do list. You see it even when the list is folded.
+- On Windows, running the install line again over an older Hive now puts the new repairs to work at once. Before, they only began after you next signed in to Windows.
+- A to-do on a project page can now carry a web link you click, and a web address written in a to-do is a link too. Before, you had to copy the address by hand.
+- When one agent asks another to check its work, it now waits the few minutes the answer takes and finishes the job in one go. Before, it often stopped there and had to be woken again.
+- When you ask which model to buy, such as which jacket or phone, the first answer now lists the whole range in one table before it picks one. The check that sends the answer holds it back until each model has a row.
+- Study call: when you wipe a letter and write it again, and it is still the wrong one, the tutor marks it red more often. It looks at what tells two letters apart, such as which side of the stem the round part sits on.
+- Study call: when the camera tips a little after the tutor asked about a letter, the tutor no longer marks that letter red though nobody wrote. It compares the two pictures with the tip taken out.
 - In a study call, when the tutor can't read a letter and you go over it once more, it now notices. If it still can't read it, it says so once and asks you to wipe it and write it again, or to say it. Before, it mostly said nothing. It can still miss a wrong letter, such as a small p with a closed head.
 - When a part page at Jameco, element14, Farnell, Newark or Arrow will not open, an agent now reads the same part at Digi-Key and says whose page it is. This needs the shop and pcb-flow modules and your own free Digi-Key key.
 - In a study call, when the tutor can't read a number and asks you what it says, it now goes by what you answer. Before, it could tell you the line shows another number and call it right, though what you wrote was wrong. Numbers that sound alike, such as sixteen and sixty, it asks for once more.

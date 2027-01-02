@@ -1286,7 +1286,7 @@ function noteMoves(rows, c) {
   let dirty = false;
   for (const r of rows) {
     if (!r.href || !r.sec || !r.sec.startsWith("f:") || r.depth) continue;
-    const th = r.key, was = MV.at[th];
+    const th = r.key.replace(/~recent$/, ""), was = MV.at[th];   // a pinned chat is listed here as name~recent
     if (was !== r.sec) { MV.at[th] = r.sec; dirty = true;
       if (was === "f:" && r.sec !== "f:" && th !== c.thread) { MV.moved[th] = r.sec; if (FOLD.delete(r.sec)) saveFold(); } }
     if (th === c.thread && MV.moved[th]) { delete MV.moved[th]; dirty = true; }
@@ -1387,8 +1387,9 @@ function sections(rs, ctx, opts) {
     // folding a section the open conversation is in keeps it shut for this visit too, or the lift above would open it again at once (k2408: drive_threads)
     const toggle = () => { if (k === L.lift) VISIT.shut.add(k); else { if (FOLD.has(k)) FOLD.delete(k); else { FOLD.add(k); VISIT.shut.add(k); } saveFold(); } ctx.update(); };
     // The count is its own span after the name, with a dot before it when a row waits on you or is working (the Nov 8 handoff §2.1); + takes its place on hover.
-    const tone = rows.some(r => waitsOn(r.th)) ? "info" : rows.some(r => threadState(r.th).key === "working") ? "good" : null;
-    const count = h("span", { class: "tm-sec-n", title: plural(rows.length, "conversation") + (tone === "info" ? ", one waits on you" : tone ? ", one working" : "") }, tone ? h("span", { class: "st", "data-tone": tone, "aria-hidden": "true" }) : null, String(rows.length));
+    const ths = rows.filter(r => r.href).map(r => r.key.replace(/~recent$/, "").split("/").pop()), n = rows.filter(r => !r.depth).length;   // n: without the "side conversations" line and what it opens
+    const tone = ths.some(waitsOn) ? "info" : ths.some(t => threadState(t).key === "working") ? "good" : null;
+    const count = h("span", { class: "tm-sec-n", title: plural(n, "conversation") + (tone === "info" ? ", one waits on you" : tone ? ", one working" : "") }, tone ? h("span", { class: "st", "data-tone": tone, "aria-hidden": "true" }) : null, String(n));
     const dnd = focusDnd(fid, ctx);
     // A focus's heading is a link to its page (the person, 11080309f795); the chevron before it folds the section. Other headings fold as a whole.
     return h("div", { class: "tm-sec", "data-key": "sec:" + k, "data-sec": k, "data-folded": shut ? "" : null, "data-here": here ? "" : null, ...dnd.drop },
@@ -2022,7 +2023,7 @@ function openRowMenu(b, th, ctx) {
       ...fs.map(f => pick(f.id, focusName(f))), pick("", (lookA() ? "No project" : "No focus")),
       h("div", { class: "menu-sep", role: "separator" }),
       h("button", { type: "button", class: "menu-i", role: "menuitem", "data-key": "new-focus", onclick: e => { e.stopPropagation(); closeRowMenu(); newFocusDialog(th, ctx); } }, icon("plus"), h("span", { class: "menu-i-t" }, (lookA() ? "New project…" : "New focus…"))));
-      const r = b.getBoundingClientRect(), mh = m.offsetHeight; m.style.top = (r.bottom + 4 + mh > innerHeight - 8 ? Math.max(8, r.top - 4 - mh) : r.bottom + 4) + "px";   // taller now: placed again like the first time
+      const r = b.getBoundingClientRect(), mh = m.offsetHeight; if (!matchMedia("(max-width:699px)").matches) m.style.top = (r.bottom + 4 + mh > innerHeight - 8 ? Math.max(8, r.top - 4 - mh) : r.bottom + 4) + "px";   // taller now: placed again like the first time
       (m.querySelector('[aria-checked="true"]') || m.querySelector(".menu-i")).focus(); };
     const mv = h("button", { type: "button", class: "menu-i", role: "menuitem", "aria-haspopup": "true", "data-key": "move", title: (lookA() ? "Put it in a project without opening it" : "File it under a focus without opening it"), onclick: e => { e.stopPropagation(); list(); } },
       icon("folder"), h("span", { class: "menu-i-t" }, (lookA() ? "Move to a project" : "Move to a focus")), cur && focusById(cur) ? h("small", null, lit(focusName(focusById(cur)))) : null);

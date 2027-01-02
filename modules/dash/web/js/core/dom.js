@@ -1,4 +1,5 @@
-// DOM helpers. Everything goes in as text: there is no innerHTML anywhere in this app.
+// DOM helpers. Everything h() builds goes in as text. A few files do set innerHTML (calls, tours, map, diagrams; `grep -rn innerHTML web/js` lists them):
+// words from outside must go through an escape there.
 // h() builds elements; morph() applies a freshly built tree onto the live one, so a poll
 // changes only what changed and scroll, focus, hover and selection survive.
 

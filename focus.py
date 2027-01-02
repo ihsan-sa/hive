@@ -848,7 +848,7 @@ def state(recs=None, pri=None, posts=None, at=None):
     for r in recs:
         # The person's tick waits for an agent to confirm it (the person, 1108133400fb): done_by "person" and no ok yet. An agent's
         # own done, or its confirm of the person's tick, sets ok: the step is finished and leaves the open list.
-        if r["kind"] == "check" and r.get("focus") in foci and r.get("id"): checks[r["id"]] = {"id": r["id"], "focus": r["focus"], "text": r.get("text") or "", "from": r.get("from"), "at": r.get("at"), "done": None, "done_by": None, "ok": None}
+        if r["kind"] == "check" and r.get("focus") in foci and r.get("id"): checks[r["id"]] = {"id": r["id"], "focus": r["focus"], "text": r.get("text") or "", "from": r.get("from"), "at": r.get("at"), "done": None, "done_by": None, "ok": None, **({"link": r["link"]} if check_link(r.get("link")) else {}), **({"top": r["top"]} if isinstance(r.get("top"), (int, float)) else {})}
         elif r["kind"] == "check_done" and r.get("id") in checks:
             c = checks[r["id"]]; c["done"] = r.get("at"); c["done_by"] = r.get("from"); c["ok"] = None if r.get("from") == "person" else {"from": r.get("from"), "at": r.get("at")}; c["closed_why"] = r.get("why") or None   # not `why`, which says what is still missing after an untick
         elif r["kind"] == "check_ok" and r.get("id") in checks and checks[r["id"]]["done"]: checks[r["id"]]["ok"] = {"from": r.get("from"), "at": r.get("at")}
@@ -1650,6 +1650,10 @@ def check_by_words(st, args, what="done"):
     if not hits: raise ValueError(f"no {'ticked' if want_done else 'open'} item has all of: {' '.join(sorted(words))} (hive focus check list FOCUS)")
     raise ValueError(f"{len(hits)} items match, give more words or the id: " + " | ".join(f"{c['id']} {c['text'][:50]}" for c in hits[:5]))
 
+LINK_MAX = 2000
+def check_link(u):
+    """Whether `u` can be a to-do's link: one plain http(s) address, no name before an @ in the host."""
+    return isinstance(u, str) and len(u) <= LINK_MAX and re.fullmatch(r"https?://[A-Za-z0-9.-]+(?::\d+)?(?:[/?#][!-~]*)?", u) is not None
 def check_id(recs): return f"c{sum(1 for r in recs if r['kind'] == 'check') + 1:04d}"
 
 def say_off(thread, fid):
@@ -1687,6 +1691,8 @@ def main(argv=None):
     p = sp.add_parser("keeper"); p.add_argument("focus")
     p = sp.add_parser("aim"); p.add_argument("focus"); p.add_argument("text", nargs="*")
     p = sp.add_parser("check"); p.add_argument("what", choices=["add", "list", "done", "untick", "confirm", "ticked"]); p.add_argument("args", nargs="*", help="add: FOCUS TEXT; done/untick/confirm: ids (c0123), or words from one item's text, after an optional FOCUS"); p.add_argument("--why", default="")
+    p.add_argument("--link", default="", help="add: a web address shown under the to-do as \"Open on SITE\" (it doesn't count toward the text's 200 characters)")
+    p.add_argument("--top", type=float, default=0, metavar="HOURS", help="add: shown first, and with the list folded too, for this many hours: for one thing the person can do that goes stale (72 at most)")
     p = sp.add_parser("later", help="put off a needs-you item: later (moved to the focus page's Later), moot (not needed), back (shown again)")
     p.add_argument("what", choices=["later", "moot", "back", "list"]); p.add_argument("key", nargs="?"); p.add_argument("--th", default=""); p.add_argument("--focus", default="")
     p.add_argument("--text", default=""); p.add_argument("--t", type=float, default=0); p.add_argument("--ask", default="")   # back: the ask's own id (putaway.py ask_id), never folded again until it is put away anew
@@ -1911,7 +1917,9 @@ def main(argv=None):
             if len(a.args) < 2: sys.exit('hive focus check add FOCUS "text"')
             f = find(st, a.args[0])
             if not f: sys.exit(f"hive focus check: no focus {a.args[0]!r}")
-            r = append({"kind": "check", "focus": f["id"], "id": check_id(recs), "text": " ".join(" ".join(a.args[1:]).split())[:200]}); print(f"{r['id']}: {r['text']}")
+            if a.link and not check_link(a.link): sys.exit(f"hive focus check: --link takes one http(s) address of at most {LINK_MAX} characters, with no spaces")
+            if a.top and not 0 < a.top <= 72: sys.exit("hive focus check: --top takes hours, more than 0 and at most 72")
+            r = append({"kind": "check", "focus": f["id"], "id": check_id(recs), "text": " ".join(" ".join(a.args[1:]).split())[:200], **({"link": a.link} if a.link else {}), **({"top": round(time.time() + a.top * 3600)} if a.top else {})}); print(f"{r['id']}: {r['text']}")
             if (m := STEP_ID.search(r["text"])): print(f"hive focus check: {m.group(0)!r} is a ladder step id the person can't use; say what it does in plain words (done {r['id']}, then add it again)", file=sys.stderr)
             return
         if a.what in ("list", "ticked"):   # ticked: the person's ticks no agent has checked yet
