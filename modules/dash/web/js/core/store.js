@@ -3,7 +3,7 @@
 import { now } from "./format.js";
 import { keptCopy, forget as forgetKept, setOwner } from "./offline.js";
 import { keptUsage, keepUsage } from "./usagekept.js";   // the usage figures, kept there too
-import { oldParts } from "./oldparts.js";   // the older board and log, kept on this device a part at a time
+import { oldParts, partNames } from "./oldparts.js";   // the older board and log, kept on this device a part at a time
 
 export const OUTSIDE = new Set(["person", "hives"]);
 export const SYS = new Set(["starter", "dash", "anon", "all", "400", "mention", "name"]);
@@ -313,7 +313,7 @@ let ahead = null;
 /** steps(): a generator of what the page's first draw with the whole history works out and keeps (app.js). It runs in turns before that draw, so the draw itself is short. */
 export const beforeWhole = steps => { ahead = steps; };
 const OLD_WAITS = [3, 6, 9, 12, 15, 60, 120, 240, 480, 600], OLD_SOON = 5;   // seconds after each try that failed; the last one again and again
-const old = { n: 0, at: 0, timer: 0, busy: false, asked: false };
+const old = { n: 0, at: 0, timer: 0, busy: false, asked: false, names: null };   // names: the parts' names, asked for ahead of the first try
 /** Older messages, or the older log, aren't here though the pages no longer wait for them: what's held begins at boardStart and logStart. */
 export const olderMissing = () => S.history && !S.offline && !!(S.boardStart || S.logStart);
 /** Older messages aren't here and the pages no longer wait for them: what a list or a search doesn't find may be among those. */
@@ -329,7 +329,8 @@ async function backfill() {
   const late = old.n >= OLD_SOON; if (late && !old.asked && document.hidden) return olderIn(60);   // nobody is looking at this page
   clearTimeout(old.timer); old.busy = true; old.at = Date.now(); let ok = false;
   try {
-    const [b, lg] = await oldParts(jget, S.boardStart || 0, S.logStart || 0, mayKeep);
+    const names = old.names; old.names = null;
+    const [b, lg] = await oldParts(jget, S.boardStart || 0, S.logStart || 0, mayKeep, names);
     // All of it or none: a row it can't take leaves the state as it was, and the try counts as failed. What came in meanwhile goes on top in the same step as the swap.
     if (lg) { const o = noLog(); await inTurns(fill(o, lg.items, ingestLog)); ingestLog(logHeld, o); o.ledger = S.ledger.filter(r => r.b).concat(o.ledger); Object.assign(S, o, { logStart: 0 }); logHeld = []; }
     if (b) { const o = noBoard(); await inTurns(fill(o, b.items, ingestBoard)); ingestBoard(S.posts, o); o.ledger = S.ledger.filter(r => !r.b).concat(o.ledger); Object.assign(S, o, { boardStart: 0 }); }
@@ -390,7 +391,7 @@ function applyRead(l, lg, b, a, d) {
   ingestLog(lg.items); ingestBoard(b.items);
   filling ||= older || olderLog;
   S.history ||= !filling;
-  if (older || olderLog) olderIn(.05);
+  if (older || olderLog) { old.names = partNames(jget, S.boardStart || 0, S.logStart || 0); old.names.catch(() => {}); olderIn(.05); }   // a refusal is oldParts' to handle
   else if (S.failed && old.n >= OLD_SOON) olderIn(Math.max(1, 30 - (Date.now() - old.at) / 1000));   // the Hive answers again: the older part soon too
   if (changed) S.ver++;
   // A read with nothing new skips the redraw (k3946): every 1.5 s redrew the whole page, which froze a phone or tablet. The clock-only fields

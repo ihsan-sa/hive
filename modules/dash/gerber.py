@@ -1300,6 +1300,17 @@ def days(rooms_, inner):
     return rooms_ + out
 
 
+def by_day(d):
+    """A folder days() found: (the folder of the one for the factory it lies in, its day as digits). (None, "") for any other."""
+    v = d.split("/"); v = v[:-1] if len(v) > 1 and v[-1].lower() in ("gerbers", "gerber") and BY_DAY.fullmatch(v[-2]) else v
+    return ("/".join(v[:-2]), re.sub(r"\D", "", v[-1])) if len(v) > 1 and BY_DAY.fullmatch(v[-1]) and re.search(r"^(fab|gerbers?|production|manufacturing|outputs?)$", v[-2], re.I) else (None, "")
+
+
+def bare(name):
+    """Whether a zip may hold the bare board's files, by its name: lamp_jlc_assembly.zip says it is for the parts."""
+    return bool(re.search("gerber", name, re.I)) or not (re.search("assembl|stencil|3d|step", name, re.I) or PLACING.search(name) or BUYING.search(name))
+
+
 # What goes to a factory with the Gerbers, by its name: where the parts go, and what they are.
 PLACING = re.compile(r"(?<![a-z])(pos|positions?|cpl|pnp|pick|placements?|centroids?|xy)(?![a-z])|\.(pos|xy)$", re.I)
 BUYING = re.compile(r"(?<![a-z])(bom|parts?[-_ ]?list|bill[-_ ]of[-_ ]materials?)(?![a-z])|(?<![a-z])parts(?=\.\w+$)", re.I)
@@ -1367,9 +1378,15 @@ def choose(found, stem, others=(), crowd=lambda: False):
     may = lambda n, open_: n.lower().endswith(".zip") and (named(n) or not is_of(n[:-4], theirs) and PACK.search(n) and free(open_))
     zips = [(d, n) for d, names, open_ in found for n in sorted([n for n in names if may(n, open_)], key=lambda n: rank(n, stem), reverse=True)]
     day = lambda d: next((v for v in reversed(d.split("/")) if BY_DAY.fullmatch(v)), ""); same_day = lambda d: [z for z in zips if day(z[0]) in ("", day(d))]     # a zip of another day is an older set, not this one gone wrong
+    def newer(d):
+        """The zip of a later day than d's, when d is a day's folder: all files in a later day's folder are newer than these, though only a zip of them was kept. None when there is none."""
+        up, t = by_day(d); late = [(v[1], z) for z in zips if up is not None and (v := by_day(z[0]))[0] == up and v[1] > t and (PACK.search(z[1]) or PACK.search(z[0])) and bare(z[1])]
+        if not late: return None
+        last = max(v for v, _ in late); mine_ = [z for v, z in late if v == last]; z = next((z for z in mine_ if named(z[1])), mine_[0])
+        return {"dir": z[0], "names": [z[1]], "zips": [x for x in same_day(z[0]) if x != z][:8], "open": free(next(o for d, _, o in found if d == z[0]))}
     for own in (True, False):
         for d, names, open_ in found:
-            if (own or free(open_)) and (g := loose(names, own)): return {"dir": d, "names": g, "zips": same_day(d)[:8], "open": free(open_)}
+            if (own or free(open_)) and (g := loose(names, own)): return newer(d) or {"dir": d, "names": g, "zips": same_day(d)[:8], "open": free(open_)}
         z = next((z for z in zips if named(z[1]) == own and (PACK.search(z[1]) or PACK.search(z[0]))), None)
         if z: return {"dir": z[0], "names": [z[1]], "zips": [x for x in same_day(z[0]) if x != z][:8], "open": free(next(o for d, _, o in found if d == z[0]))}
     return None

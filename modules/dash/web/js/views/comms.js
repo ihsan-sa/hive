@@ -448,7 +448,7 @@ function landing(box) {
   }
 }
 // a finger on the list (a touchend on a row drawn again never comes back here, so a finger counts for 4 s from its last touch), or the glide after it
-const swiping = () => { const t = performance.now(); return (!!L.touch && t - L.touch < 4000) || t - (L.swipe || -1e9) < 200; };
+const swiping = () => { const t = performance.now(); return (!!L.touch && t - L.touch < 4000) || t - (L.swipe || -1e9) < 200 || t < L.fly; };   // L.fly: a drawing's card is gliding the list to its sheet ("rc-fly")
 // the row now under a row: the one that was may have a reply between them since, as when a draft is posted, and going by it took the reader to the end
 const nextKey = (box, key) => { const ks = [...box.children].map(r => r.dataset && r.dataset.key).filter(Boolean), i = ks.indexOf(key); return i < 0 ? null : ks[i + 1]; };
 function holdMark(box, scrolled) {
@@ -909,8 +909,8 @@ function sync(c, ctx) {
       const onScroll = L.onScroll = was => {
         if (L.box !== box) return;
         // The list got shorter under a reader who was scrolling up, as when a side panel is in and the chat widens again: the browser pushed it to its end, not they
-        if (!L.stuck && !L.pin && L.mark && box.scrollHeight < L.sh && atEnd(box) && performance.now() - L.up < 1000 && !swiping()) holdMark(box);
-        const on = gliding(), still = penStill(box, box.scrollHeight !== L.sh), g = gap(), same = box.scrollHeight === L.sh && box.clientHeight === L.ch; L.gap = same ? g : L.gap < NEAR ? Math.min(L.gap, g) : 0; seen();
+        const put = !L.stuck && !L.pin && L.mark && box.scrollHeight < L.sh && atEnd(box) && performance.now() - L.up < 1000 && !swiping(); if (put) holdMark(box);   // put back less than 60 px off the end: the resize below keeps that gap (L.gap)
+        const on = gliding(), still = penStill(box, box.scrollHeight !== L.sh), g = gap(), same = box.scrollHeight === L.sh && box.clientHeight === L.ch; L.gap = same || put ? g : L.gap < NEAR ? Math.min(L.gap, g) : 0; seen();
         if (on) L.swipe = performance.now();   // a scroll under the finger, or the glide after it
         const end = atEnd(box); if (end) L.endTop = box.scrollTop;
         L.stuck = end || (L.stuck && (still || (!(performance.now() - L.hand < 1000) && !swiping())));   // only the reader unsticks it: a scroll the browser makes when a message reflows late (a chart, code) keeps the end; a swipe off it does, however long the finger rested first
@@ -935,7 +935,7 @@ function sync(c, ctx) {
       // One slow frame (a busy iPad) is not the end of a glide: the list stands where nothing here put it, within a second of the last scroll
       const gliding = () => swiping() || (box.scrollTop !== L.st && performance.now() - L.swipe < 1000);
       box.addEventListener("scroll", () => onScroll(), { passive: true });
-      for (const t of ["wheel", "touchstart", "pointerdown", "keydown"]) box.addEventListener(t, e => { L.hand = performance.now(); L.up = e.deltaY < 0 && !e.ctrlKey ? L.hand : -1e9; L.glide?.finish(); }, { passive: true });   // L.up: the last thing the hand did was turn the wheel up
+      for (const t of ["wheel", "touchstart", "pointerdown", "keydown"]) box.addEventListener(t, e => { L.hand = performance.now(); L.up = e.deltaY < 0 && !e.ctrlKey ? L.hand : -1e9; L.fly = 0; L.glide?.finish(); }, { passive: true });   // L.up: the last thing the hand did was turn the wheel up
       // A swipe on an iPad (the person, 12121943ae1e, H4: "chats in h4 keep jimping"): iOS stops a swipe and throws the list back when the
       // page writes scrollTop in it, and the hold above only knew a touch in the last second, so a finger that rested first, or the glide
       // after it lifts, had scrollTop written under it. The swipe is a finger on the list, and the glide: scrolls each within 200 ms of the
@@ -946,10 +946,13 @@ function sync(c, ctx) {
       for (const t of ["touchend", "touchcancel"]) box.addEventListener(t, e => { L.touch = e.touches.length ? performance.now() : 0; if (performance.now() - L.swipe < 200) L.swipe = performance.now(); }, { passive: true });
       box.addEventListener("click", e => pinFrom(box, e), true);   // before the control's own click redraws anything
       box.addEventListener("toggle", e => { if (e.target.tagName === "DETAILS" && L.pin && performance.now() - L.pin.at < 100) heldOpen(box); }, true);
+      // A drawing's card glides the list up to its sheet (sheet.js letGo). Until it lands nothing here writes scrollTop, as under a swipe: the box
+      // growing, a message or a picture landing on the way took the reader back to the end (9 of 19 tries, drive_ink_jump)
+      L.fly = 0; box.addEventListener("rc-fly", () => { L.fly = performance.now() + 1500; });
       // A wheel over a page in the chat (artifact.js) scrolls the chat without the chat hearing it; the page tells us, a moment late.
       // If the chat already moved up from the end by then, that was the reader: let go of the end (growth never moves it up).
       box.addEventListener("rc-hand", () => {
-        L.hand = performance.now();
+        L.hand = performance.now(); L.fly = 0;
         const held = L.owing; if (inkHand()) L.owe && L.owe();
         if (!held && L.stuck && L.endTop != null && box.scrollTop < L.endTop - 4) { L.stuck = false; L.saved = { key: L.key, fromEnd: box.scrollHeight - box.scrollTop }; }
         if (inkHand()) pinHeld(box);   // the pen came down: a message opened before it is let go, and who followed the end still does
@@ -1286,7 +1289,7 @@ function noteMoves(rows, c) {
   let dirty = false;
   for (const r of rows) {
     if (!r.href || !r.sec || !r.sec.startsWith("f:") || r.depth) continue;
-    const th = r.key, was = MV.at[th];
+    const th = r.key.replace(/~recent$/, ""), was = MV.at[th];   // a pinned chat is listed here as name~recent
     if (was !== r.sec) { MV.at[th] = r.sec; dirty = true;
       if (was === "f:" && r.sec !== "f:" && th !== c.thread) { MV.moved[th] = r.sec; if (FOLD.delete(r.sec)) saveFold(); } }
     if (th === c.thread && MV.moved[th]) { delete MV.moved[th]; dirty = true; }
@@ -1387,8 +1390,9 @@ function sections(rs, ctx, opts) {
     // folding a section the open conversation is in keeps it shut for this visit too, or the lift above would open it again at once (k2408: drive_threads)
     const toggle = () => { if (k === L.lift) VISIT.shut.add(k); else { if (FOLD.has(k)) FOLD.delete(k); else { FOLD.add(k); VISIT.shut.add(k); } saveFold(); } ctx.update(); };
     // The count is its own span after the name, with a dot before it when a row waits on you or is working (the Nov 8 handoff §2.1); + takes its place on hover.
-    const tone = rows.some(r => waitsOn(r.th)) ? "info" : rows.some(r => threadState(r.th).key === "working") ? "good" : null;
-    const count = h("span", { class: "tm-sec-n", title: plural(rows.length, "conversation") + (tone === "info" ? ", one waits on you" : tone ? ", one working" : "") }, tone ? h("span", { class: "st", "data-tone": tone, "aria-hidden": "true" }) : null, String(rows.length));
+    const ths = rows.filter(r => r.href).map(r => r.key.replace(/~recent$/, "").split("/").pop()), n = rows.filter(r => !r.depth).length;   // n: without the "side conversations" line and what it opens
+    const tone = ths.some(waitsOn) ? "info" : ths.some(t => threadState(t).key === "working") ? "good" : null;
+    const count = h("span", { class: "tm-sec-n", title: plural(n, "conversation") + (tone === "info" ? ", one waits on you" : tone ? ", one working" : "") }, tone ? h("span", { class: "st", "data-tone": tone, "aria-hidden": "true" }) : null, String(n));
     const dnd = focusDnd(fid, ctx);
     // A focus's heading is a link to its page (the person, 11080309f795); the chevron before it folds the section. Other headings fold as a whole.
     return h("div", { class: "tm-sec", "data-key": "sec:" + k, "data-sec": k, "data-folded": shut ? "" : null, "data-here": here ? "" : null, ...dnd.drop },
@@ -2022,7 +2026,7 @@ function openRowMenu(b, th, ctx) {
       ...fs.map(f => pick(f.id, focusName(f))), pick("", (lookA() ? "No project" : "No focus")),
       h("div", { class: "menu-sep", role: "separator" }),
       h("button", { type: "button", class: "menu-i", role: "menuitem", "data-key": "new-focus", onclick: e => { e.stopPropagation(); closeRowMenu(); newFocusDialog(th, ctx); } }, icon("plus"), h("span", { class: "menu-i-t" }, (lookA() ? "New project…" : "New focus…"))));
-      const r = b.getBoundingClientRect(), mh = m.offsetHeight; m.style.top = (r.bottom + 4 + mh > innerHeight - 8 ? Math.max(8, r.top - 4 - mh) : r.bottom + 4) + "px";   // taller now: placed again like the first time
+      const r = b.getBoundingClientRect(), mh = m.offsetHeight; if (!matchMedia("(max-width:699px)").matches) m.style.top = (r.bottom + 4 + mh > innerHeight - 8 ? Math.max(8, r.top - 4 - mh) : r.bottom + 4) + "px";   // taller now: placed again like the first time
       (m.querySelector('[aria-checked="true"]') || m.querySelector(".menu-i")).focus(); };
     const mv = h("button", { type: "button", class: "menu-i", role: "menuitem", "aria-haspopup": "true", "data-key": "move", title: (lookA() ? "Put it in a project without opening it" : "File it under a focus without opening it"), onclick: e => { e.stopPropagation(); list(); } },
       icon("folder"), h("span", { class: "menu-i-t" }, (lookA() ? "Move to a project" : "Move to a focus")), cur && focusById(cur) ? h("small", null, lit(focusName(focusById(cur)))) : null);

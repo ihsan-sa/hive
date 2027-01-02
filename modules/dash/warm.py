@@ -95,6 +95,7 @@ def _one(f, ref, asked, D, cad):
         gone = not ref and not f.exists()   # deleted or renamed while it was drawn: not a failure, and nothing to remember
         if len(_DONE) > 2000: _DONE.clear()
         if not gone: _DONE[k] = mark, time.time() + (FAILED if bad else AGAIN)
+    bad = [x for x in bad if "this board is empty so far" not in x]   # a board just begun is no failure to report
     if bad and not gone: print(f"warm: {f.name}: {'; '.join(bad)}", file=sys.stderr)
 
 

@@ -43,4 +43,5 @@ export default {
   "Older version of this file": "Versi file ini yang lebih lama",
   "Newer version of this file": "Versi file ini yang lebih baru",
   "Newest version of this file.": "Versi terbaru file ini.",
+  "read from the merged branch": "dibaca dari branch yang sudah digabungkan",
 };

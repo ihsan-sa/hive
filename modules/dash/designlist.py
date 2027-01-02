@@ -1182,7 +1182,7 @@ def _sheets(tree):
 
 def docs(name):
     """A project's reports, reviews and papers, newest first: {project, docs: [{name, main, kind, path, ref, copy, t}]}. The newest version of each, as read() has it for
-    designs. A merged PDF opens from the branch; any other text opens from a copy that holds the same, or shows as only merged (path None) when none does."""
+    designs. A merged PDF opens from the branch; a text opens from a copy that holds the same, and from the branch too when none does (WORDS, _words). A merged Word file no copy holds has path None."""
     fam = families().get(name)
     if not fam: raise D.Gone("no such project")
     with _L: lk = _LOCKS.setdefault("docs:" + name, threading.Lock()); c = _DOCS.get(name)
@@ -1201,13 +1201,14 @@ def docs(name):
             v = vs[0]; d = {"name": p.rsplit("/", 1)[-1], "main": p, "kind": kind, "t": v["t"]}
             if v["merged"] and p.lower().endswith(".pdf"): d.update(path=f"projects/{mg[2]}/{p}", ref=mg[0])
             elif v["where"]: w = name if name in v["where"] else v["where"][0]; d.update(path=f"projects/{w}/{p}", **({"copy": w} if w != name else {}))
+            elif p.lower().endswith(WORDS): d.update(path=f"projects/{mg[2]}/{p}", ref=mg[0])
             else: d["path"] = None
             out.append(d)
-        at = {}   # which inputs have a result kept beside them; each folder is read once
+        at = {}   # which inputs have a result; each folder is read once
         for d in out:
-            if d["kind"] == "deck" and d["path"]:
+            if d["kind"] == "deck" and d["path"] and "ref" not in d:
                 f = D.HOME / d["path"]; k = f.parent
-                if k not in at: at[k] = simdata.results(k, str)   # only whether there is one
+                if k not in at: at[k] = simdata.results(k, str, D.HOME / "projects")   # only whether there is one
                 if f.stem in at[k]: d["result"] = True
         r = {"project": name, "docs": sorted(out, key=lambda d: -d["t"]), "left": sorted(lost)}
         with _L: _DOCS[name] = (time.monotonic(), r)
@@ -1234,7 +1235,7 @@ def _put_by(name, fam, r):
 
 def _last(name):
     """The list a project had before the app was started, or None: when it is over a day old, when one of the project's copies is gone or belongs to
-    another repo now, when it is of another FORM, or when it names a file that may not be shown any more. A copy made since is no reason: the read that runs finds it. Only kept() uses it, while the first read runs."""
+    another repo now, when it is of another FORM, or when it names a file that may not be shown any more. A copy made since is no reason: the read that runs finds it. Only kept() and _stand() use it, while the first read runs."""
     try:
         fam = families().get(name); d = json.loads(_list(name).read_text()) if fam else None
         if not d: return None
@@ -1507,19 +1508,22 @@ SHOWN = {".png", ".jpg", ".jpeg", ".gif", ".webp", ".pdf"}   # sent as they are;
 BRIEF = ("kind", "name", "in", "main", "path", "ref", "merged", "copy", "who", "chat", "t", "draft", "title", "rev", "next", "guide")
 
 
+WORDS, WORDS_MAX = (".md", ".cir"), 512 * 1024   # merged texts that open from the branch (_words), cut where dash.py cuts a file on disk
+
+
 def is_design(name): return name.lower().endswith((*EXTS, ".iges", ".igs", ".brep", ".wrl", ".vrml")) or SPAR.search(name) is not None
 
 
-def find(arg, ok, real):
+def find(arg, ok, real, also=()):
     """The design file a page names with path= and ref=: on disk as real() allows, or for a merged one its path in a copy real() allows.
-    The folders as last read will do for that: a page of twelve pictures walked them all twelve times (2027-01-01). That one needn't be in the folder: it is read from git. A set of Gerbers that stands by itself is one too (gerber.is_set)."""
+    The folders as last read will do for that: a page of twelve pictures walked them all twelve times (2027-01-01). That one needn't be in the folder: it is read from git. A set of Gerbers that stands by itself is one too (gerber.is_set). also: other endings that will do."""
     rel = arg("path").strip("/")
     if ".." in rel.split("/"): raise D.Gone("no such design")
     if not arg("ref"): f = real(rel); f = f if f and f.is_file() else None
     else:
         c = canon(rel, soon=True) if ok(rel.split("/")) else None; copy = real(rel[:-len(c[1]) - 1]) if c else None
         f = D.HOME / rel if copy and copy.is_dir() else None
-    if not f or not (is_design(f.name) or gerber.is_set(f, bool(arg("ref")))): raise D.Gone("no such design")
+    if not f or not (is_design(f.name) or gerber.is_set(f, bool(arg("ref"))) or also and f.name.lower().endswith(also)): raise D.Gone("no such design")
     return rel, f
 
 
@@ -1543,9 +1547,11 @@ def _now(f, ref, rev):
 
 def _stand(s, rel, ref, ok, real):
     """A state (D.state, _now), and with a board or its schematic whose newest schematic is in another version (_sheet): that one as sheet, and a sig that changes with it
-    too. As the project was last read: an open viewer asks every few seconds. Only for the version that opens: an older copy somebody went back to keeps its own."""
+    too. As the project was last read: an open viewer asks every few seconds. Only for the version that opens: an older copy somebody went back to keeps its own.
+    Just after a start that is the list on disk (_last), for a board nobody saved since; the read newer() starts corrects it."""
     c = canon(rel, soon=True) if s and rel.endswith((".kicad_pcb", ".kicad_sch")) else None
     with _L: k = _OUT.get(c[0]["name"]) if c else None
+    if c and not k: r = _last(c[0]["name"]); k = (0, r) if r and s["t"] <= r["at"] else None
     sh = k and next((d["sheet"] for d in k[1]["designs"] if d.get("sheet") and d["path"][:-10] == rel[:-10] and d.get("ref", "") == ref), None)
     if not sh: return s
     try: its = D.state(find(lambda k: sh.get(k) or "", ok, real)[1], sh.get("ref", ""))
@@ -1559,14 +1565,25 @@ def _told(s, ok):
     return {**{k: v for k, v in s.items() if k != "left"}, **({"unsure": True} if any(ok(["projects", *n.split("/")]) for n in s["left"]) else {})}
 
 
+def _words(arg, ok, real, clean):
+    """A merged report or simulation input as text, for one no copy here holds: what dash.py's kb_open says of a file on disk, redacted the same way. The file itself is never sent."""
+    if not arg("ref"): raise D.Gone("no such file")
+    rel, f = find(arg, ok, real, WORDS)
+    if not f.name.lower().endswith(WORDS): raise D.Gone("no such file")
+    b = D.S.data(D.at(f, "", arg("ref")), WORDS_MAX + 1, root=D.S.CACHE)
+    if b"\0" in b[:8192]: return {"path": rel, "name": f.name, "type": "binary"}
+    return {"path": rel, "name": f.name, "type": "md" if f.suffix.lower() == ".md" else "text", "text": clean(b[:WORDS_MAX].decode(errors="replace")), "truncated": len(b) > WORDS_MAX}
+
+
 def serve(what, arg, ok, real, cad, clean=None):
     """The answer to one question of the viewer's or the list's: something to send as JSON, or a Path to send as a file. arg(name): the
     page's words. ok, real: dash.py's own rules for which names and files may be shown. cad: cad.py. clean: its redaction."""
     if what == "projects": r = projects(); return {**r, "projects": [p for p in r["projects"] if ok(["projects", *p["project"].split("/")]) and ok(p["newest"]["path"].split("/"))]}
-    if what == "designs" and arg("deck"):   # the result kept beside a simulation's input, {} when there is none
-        f = real(arg("deck")); r = simdata.results(f.parent, clean).get(f.stem) if f and f.suffix.lower() == ".cir" else None
-        if not r or not real(rel := arg("deck").strip("/").rpartition("/")[0] + "/" + r["file"]): return {}
-        return {**r, "path": rel, "older": _saved(f) > _saved(f.with_name(r["file"])) + 60}
+    if what == "designs" and arg("deck"):   # the result of a simulation's input, kept beside it or in its board's reports/, {} when there is none
+        f = real(arg("deck")); r = simdata.results(f.parent, clean, (D.HOME / "projects").resolve()).get(f.stem) if f and f.suffix.lower() == ".cir" else None
+        rel = os.path.normpath(arg("deck").strip("/").rpartition("/")[0] + "/" + r["file"]) if r else ""; g = real(rel) if r else None
+        made = lambda f: min(_saved(f), f.stat().st_mtime)   # one saved, run and then committed wasn't changed after the run; a checkout made since is no change either
+        return {**r, "file": g.name, "path": rel, "older": made(f) > made(g) + 60} if g else {}
     if what == "designs" and arg("docs"):   # a project's reports and papers, asked apart from its designs: the first read of a big repo takes seconds
         r = docs(arg("project")); return {**r, "docs": [d for d in r["docs"] if ok(["projects", *d["main"].split("/")]) and ok((d["path"] or "projects").split("/"))], "left": [n for n in r["left"] if ok(["projects", *n.split("/")])]}
     if what == "designs":
@@ -1605,6 +1622,7 @@ def serve(what, arg, ok, real, cad, clean=None):
         warm.soon(files(r["designs"][:warm.PER], ok, real), first=True)   # one of these is opened next
         if c: r["open"] = next((i for i, d in enumerate(r["designs"]) if c[1] == d["main"] or c[1] in d["files"] or c[1] in d["beside"]), None)
         return r
+    if what == "file" and arg("text"): return _words(arg, ok, real, clean)
     rel, f = find(arg, ok, real); ref, rev = arg("ref"), arg("rev")
     if not is_design(f.name) and what not in ("thumb", "state", "history", "gerbers", "file"): raise D.Gone("no such design")
     if what == "thumb": return thumb.get(rel, f, ref, D, cad)   # None while it is being drawn

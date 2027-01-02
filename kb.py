@@ -600,10 +600,41 @@ def rank(c, expr, limit=400, where="", args=()):
         except sqlite3.OperationalError: return []
     # The join reads two rows from the disk for every match, up to 100k of them (K211). Without a filter all it does is leave out a passage
     # whose document is gone (a post indexed twice; 1% on 12-24), so that is asked of the best ones only, and the join when they run short.
-    if not where:
-        more = limit + limit // 4 + 20; rows = ask("", more); there = Spread(c, [i for i, _ in rows], _place).get(); live = [x for x in rows if there[x[0]]]
-        if len(live) >= limit or len(rows) < more: return live[:limit]
-    return ask("JOIN chunk ON chunk.id=fts.rowid JOIN doc ON doc.id=chunk.doc", limit)
+    ahead = Ahead(c, expr)
+    try:
+        if not where:
+            more = limit + limit // 4 + 20; rows = ask("", more); ahead.end(); there = Spread(c, [i for i, _ in rows], _place).get(); live = [x for x in rows if there[x[0]]]
+            if len(live) >= limit or len(rows) < more: return live[:limit]
+        return ask("JOIN chunk ON chunk.id=fts.rowid JOIN doc ON doc.id=chunk.doc", limit)
+    finally: ahead.end()
+
+class Ahead:
+    """Reads what a ranking is about to need into memory, beside it, until end(). bm25 asks the length of every passage that matched, one
+    after another: 8 MB that lie in 2,000 places of a 1 GB file, and each waited its turn at a busy disk (aabe2, 2027-01-02: new words
+    took 2.1 s in the middle and 7.1 s at worst, 0.5 and 1.4 s with this; ui-redesign/search-time/ab2.py). It only reads: the ranking
+    asks for itself and gives the same answer whether these readers were quick, slow or never started."""
+    def __init__(self, c, expr):
+        self.ts = []
+        try:
+            db = next((r[2] for r in c.execute("PRAGMA database_list") if r[1] == "main"), "")
+            if not db or READERS < 2: return
+            step = (c.execute("SELECT max(id) FROM fts_docsize").fetchone()[0] or 0) // READERS + 1
+            jobs = [("SELECT count(*) FROM fts_docsize WHERE id BETWEEN ? AND ?", (k * step, (k + 1) * step - 1)) for k in range(READERS)] if step > 1000 else []
+            jobs += [("SELECT count(*) FROM fts WHERE fts MATCH ?", (w,)) for w in list(dict.fromkeys(re.findall(r'"[^"]+"\*?', expr)))[:READERS]] if jobs else []
+            for job in jobs:
+                con = sqlite3.connect(db, timeout=20, check_same_thread=False); t = threading.Thread(target=self.read, args=(con, job), daemon=True)
+                try: t.start()
+                except RuntimeError: con.close(); break   # no thread to be had: the ranking reads the rest
+                self.ts.append((t, con))
+        except sqlite3.Error: pass
+    def read(self, con, job):
+        try: con.execute("PRAGMA query_only=1"); con.execute(*job).fetchone()
+        except sqlite3.Error: pass
+    def end(self):
+        for t, con in self.ts:
+            while t.is_alive(): con.interrupt(); t.join(0.02)   # again: one that came before its query began stops nothing
+            con.close()
+        self.ts = []
 
 READERS = int(os.environ.get("KB_READERS", "8"))
 GIVEN_UP = threading.local()   # .ev: set when the find goes on without this thread's word search (words_or_cut); its readers stop then
@@ -654,7 +685,7 @@ def _body(c, cid): return c.execute("SELECT title, head, body FROM fts WHERE row
 
 def _count(c, w):
     """In how many passages a word that starts with W is; for "", how many passages there are."""
-    r = c.execute("SELECT count(*) FROM fts WHERE fts MATCH ?", ('"%s"*' % w,)).fetchone() if w else c.execute("SELECT count(*) FROM chunk").fetchone()
+    r = c.execute("SELECT count(*) FROM fts WHERE fts MATCH ?", ('"%s"*' % w,)).fetchone() if w else c.execute("SELECT count(*) FROM fts_docsize").fetchone()   # one row a passage, and the ranking reads it too: counting chunk read 6 MB more
     return r[0] if r else 0
 
 def hydrate(c, rows):

@@ -23,6 +23,7 @@ import { boxOrigin } from "../ui/rootbox.js";
 import { inChat, chatEscape, chatLeave, answerer, summaryWait, sumLines, lineText, flat, liftIn, rowLift, updatedAt, rowStand, newMark, leadWord, focusMore, popMenu, menuIs, closeRowMenu, renameFocusDialog, retireFocusDialog } from "./comms.js";
 import { quickIs, laterButtons, moveTo, moveErr, decideBar, popup } from "../ui/quick.js";
 import { when, exact } from "../ui/when.js";
+import { linked, plainUrl, webLink } from "../ui/weblink.js";
 import { yoursPosts, yoursText, answeredAfter, stillStands } from "../core/yours.js";
 import { railSay, foci } from "../core/foci.js";
 import { jump } from "../ui/message.js";
@@ -72,10 +73,17 @@ const box = (c, ctx) => ctx && can("post") ? h("input", { type: "checkbox", clas
 const finished = c => c.done && (c.ok || c.ok === undefined);   // ok undefined: a server from before the confirm step
 const todoNote = c => TICK_ERR.has(c.id) ? h("span", { class: "fp-tnote", role: "status", "data-state": "failed" }, TICK_ERR.get(c.id)) : c.done && !finished(c) ? h("span", { class: "fp-tnote" }, "ticked by you · an agent will check it")
   : !c.done && c.why ? h("span", { class: "fp-tnote" }, "reopened: " + c.why) : null;
+// A web address in a to-do is a link, and so is the one it carries (focus check add --link), named by its site. ui/weblink.js: an address that hides where it goes stays text.
+// The words are the "Open on claude.ai" every language already has, with the site put in.
+const withLinks = parts => [parts].flat().flatMap(x => (typeof x === "string" ? linked(x) : [x]));
+const todoLink = c => { const u = c.link && !c.done && plainUrl(c.link); return u ? h("span", { class: "fp-tnote" }, webLink(c.link, tr("Open on claude.ai").replace("claude.ai", u.host))) : null; };
 const todoList = (rows, id, ctx) => h("ul", { class: "fp-todo" }, rows.map(c => h("li", { "data-key": "c:" + (c.id || c.text), "data-done": finished(c) ? "" : null, "data-ticked": c.done && !finished(c) ? "" : null }, box(c, ctx),
-  h("span", null, say(scrub(c.done ? c.text.replace(/^For you:\s*/i, "") : c.text)), c.focus && c.focus !== id ? h("span", { class: "meta" }, " · ", focusName(c.focus)) : null, todoNote(c)), c.done ? when(c.done * 1e3, "t", "ticked") : h("span"))));
+  h("span", null, withLinks(say(scrub(c.done ? c.text.replace(/^For you:\s*/i, "") : c.text))), c.focus && c.focus !== id ? h("span", { class: "meta" }, " · ", focusName(c.focus)) : null, todoLink(c), todoNote(c)), c.done ? when(c.done * 1e3, "t", "ticked") : h("span"))));
+// An open to-do that goes stale (focus check add --top HOURS: the day's X post) comes first until then, the newest of several on top; the rest keep their order.
+const isTop = c => !c.done && c.top > Date.now() / 1e3;
+const openFirst = checks => { const o = checks.filter(c => !finished(c)); return [...o.filter(isTop).reverse(), ...o.filter(c => !isTop(c))]; };
 const todoSec = (checks, id, ctx) => {
-  const open = checks.filter(c => !finished(c)), fin = checks.filter(finished).sort((a, b) => b.done - a.done);
+  const open = openFirst(checks), fin = checks.filter(finished).sort((a, b) => b.done - a.done);
   return [open.length ? null : h("p", { class: "fp-calm" }, "Everything on the list is done."), todoList([...open, ...fin], id, ctx)];   // done ones inline, struck through, last
 };
 
@@ -349,7 +357,7 @@ function projectPage(ctx, f, x) {
   const last = r => S.threads.get(r.th)?.last || 0, working = r => { const s = rowStand(r.th).s; return !!s?.running && !/^queue/.test(s.key); }, rank = r => (waitTh.has(r.th) ? 0 : working(r) ? 1 : 2);
   const live = rows.filter(r => !archived(r.th)).map(r => [rank(r), r]).sort((a, b) => a[0] - b[0] || last(b[1]) - last(a[1])).map(a => a[1]);
   const all = [...live, ...rows.filter(r => archived(r.th))], shown = FP.more ? all : live.slice(0, PJ_CONVS);
-  const openC = checks.filter(c => !finished(c)), fin = checks.filter(finished).sort((a, b) => b.done - a.done);
+  const openC = openFirst(checks), fin = checks.filter(finished).sort((a, b) => b.done - a.done);
   const todos = PJ.todos ? [...openC, ...fin] : openC;
   // recent documents: the project folder's files and the files given in its chats (ui/docs.js), so none needs a scroll up a chat to find
   const made = docsOf(rows.map(r => r.th), (f.files || []).filter(m => !/^kb\//.test(m.path))), madeShown = PJ.made ? made : made.slice(0, PJ_MADE);
@@ -406,7 +414,8 @@ function projectPage(ctx, f, x) {
           h("button", { type: "button", class: "pj-todo-b", "aria-expanded": String(todoOpen), onclick: () => { todoOpen = !todoOpen; try { localStorage.setItem("pj.todos", todoOpen ? "1" : "0"); } catch (e) {} redraw(); } },
             icon(todoOpen ? "chevron-down" : "chevron-right"), h("span", null, "To-dos"), h("span", { class: "pj-todo-n" }, openC.length ? `${openC.length} open` : "all done")),
           todoOpen ? [todos.length ? todoList(todos, id, ctx) : null,
-            fin.length ? pjMore(PJ.todos ? "Hide done" : `Show ${fin.length} done`, PJ.todos, () => { PJ.todos = !PJ.todos; redraw(); }) : null] : null) : null,
+            fin.length ? pjMore(PJ.todos ? "Hide done" : `Show ${fin.length} done`, PJ.todos, () => { PJ.todos = !PJ.todos; redraw(); }) : null]
+            : openC.length && isTop(openC[0]) ? todoList(openC.slice(0, 1), id, ctx) : null) : null,   // folded: only the one that goes stale, so the fold can't hide it
         made.length ? pjSec("made", "Recent documents", null, h("ul", { class: "pj-made" }, madeShown.map(m => h("li", { "data-key": "m:" + m.key }, docLink(m, made)))),
           made.length > PJ_MADE ? pjMore(PJ.made ? "Show fewer" : `Show all ${made.length}`, PJ.made, () => { PJ.made = !PJ.made; redraw(); }) : null) : null,
         story) : null));

@@ -30,16 +30,24 @@ Each tick (a 2-minute user timer; `tick` does nothing unless ~/.hive/sleep_compa
   compaction) over 0.6 M units, renames the flag to sleep_compact.json.gated and the trial stops.
 Log: ~/.hive/sleep_compact.log, one json line per decision.
 
-Usage: sleep_compact.py tick | sleep_compact.py dry [--any]   (dry: list what a tick would do now, flag or not; --any: every sleeping session
-with its idle time and context, not only the 55-58 min window)
+The early trial (L234e, a7ee4, 2027-01-02): a chat on the 5-minute cache (starter.cache_trial) is cold after an hour, so `tick` leaves it alone and
+`early` (its own 1-minute timer) shortens it 180 to 250 s after its last call, while it is warm: Opus, 80 k and up, not after Done. It runs only while
+~/.hive/sleep_early.json is there and sleep_compact.json too (the starter holds wakes and keeps launches only with that one). Its arm is a hash of the
+agent's NAME, so a control chat is never shortened early; its rows carry its own trial name, and its gate renames only its own flag. Several run side
+by side (EARLY_MAX): one that takes 2 min would make the next miss its window. It goes on looking every 30 s while one runs.
+
+Usage: sleep_compact.py tick | early | dry [--early] [--any]   (dry: list what a tick would do now, flag or not; --any: every sleeping session
+with its idle time and context, not only those in the window)
 SLEEP_COMPACT_HOME moves ~ for a test."""
-import datetime as dt, hashlib, json, os, re, statistics, subprocess, sys, time
+import datetime as dt, hashlib, json, os, re, statistics, subprocess, sys, threading, time
 from pathlib import Path
 
 HOME = Path(os.environ.get("SLEEP_COMPACT_HOME") or Path.home())
 STATE, LOGF, RUN = HOME / ".hive", HOME / "log.jsonl", HOME / "run"
 FLAG, OUT, DIR = STATE / "sleep_compact.json", STATE / "sleep_compact.log", STATE / "sleep_compact"
 LO, HI, FLOOR, GATE_N, GATE_UNITS, GATE_WARM = 54 * 60, 57 * 60, 45000, 10, 600000, 0.6  # HI: the assistant timestamp trails the cache refresh by the response time
+EARLY, EARLY_LO, EARLY_HI, EARLY_FLOOR, EARLY_MAX = STATE / "sleep_early.json", 180, 250, 80000, 3  # 250: launch and the 3 s lock wait still fit in 300 s
+EARLY_UNITS = 1200000  # its gate's money line: 175 Opus 5.6 chats over 80 k cost a median of 784 k units to shorten (sleep_compact.log since 2026-12-28)
 ENV_PREFIXES = ("CLAUDE_", "ANTHROPIC_", "ENABLE_", "DISABLE_", "BASH_MAX", "MAX_THINKING", "MCP_")  # same list as starter.keep_launch
 ENV_KEEP = re.compile("^(" + "|".join(ENV_PREFIXES) + ")")
 WARM = "(Housekeeping while you sleep, not a task: reply with only the word ok and use no tools.)"
@@ -52,9 +60,9 @@ def iso(t=None): return dt.datetime.fromtimestamp(now() if t is None else t, dt.
 def T(s):
     d = dt.datetime.fromisoformat(str(s).replace("Z", "+00:00")); return (d if d.tzinfo else d.replace(tzinfo=dt.timezone.utc)).timestamp()
 
-def flag():
+def flag(f=None):
     """The trial config, or None when there is none or it has passed its "until"."""
-    try: t = json.loads(FLAG.read_text())
+    try: t = json.loads((f or FLAG).read_text())
     except (OSError, ValueError): return None
     try:
         if t.get("until") and now() > T(t["until"]): return None
@@ -159,8 +167,9 @@ def short_cache(sid):
     try: return json.loads((DIR / "spec" / f"{sid}.json").read_text())["env"].get("CLAUDE_CODE_MESSAGES_PROMPT_CACHE_TTL") == "5m"
     except (OSError, ValueError, KeyError, AttributeError): return False
 
-def candidates(any_idle=False):
-    """Every sleeping session with why it is or isn't eligible: list of dicts."""
+def candidates(any_idle=False, early=False):
+    """Every sleeping session with why it is or isn't eligible: list of dicts. early: for the 4-minute shortening of chats on the 5-minute cache."""
+    lo, hi, floor, span = (EARLY_LO, EARLY_HI, EARLY_FLOOR, f"{EARLY_LO}-{EARLY_HI} s") if early else (LO, HI, FLOOR, f"{LO // 60}-{HI // 60} min")
     sys.path.insert(0, str(Path(__file__).resolve().parent)); import chat_split  # as in boxed()
     t0, runs, q, seen, rows, tails = now(), last_runs(), queued(), logged(), [], Tails()
     for n, r in runs.items():
@@ -168,7 +177,7 @@ def candidates(any_idle=False):
         if r["ended"] is None or t0 - r["ended"] > 6 * 3600: continue
         sid = (e or {}).get("session") or s.get("session"); login = s.get("login") or str(HOME / ".claude")
         sid = chat_split.chat_of({"split_from": chat_split.note(sid).get("from"), "login": login}, sid)  # the old chat, if this run was to move it and didn't get through
-        row = {"name": n, "session": sid, "model": s.get("model"), "login": login, "why": None}
+        row = {"name": n, "session": sid, "model": s.get("model"), "login": login, "why": None, "window": (lo, hi)}
         if s.get("provider") or s.get("harness", "claude-code") != "claude-code": row["why"] = "not Claude Code"
         elif alive(n): row["why"] = "a run is alive"
         elif n in q: row["why"] = "a wake is queued"
@@ -186,11 +195,13 @@ def candidates(any_idle=False):
             if not row["why"]:
                 if bnd: row["why"] = "already compacted since its last call"
                 elif seen.get(sid, 0) >= last: row["why"] = "already logged for this sleep"
-                elif ctx < FLOOR: row["why"] = f"context {ctx // 1000} k under {FLOOR // 1000} k"
-                elif short_cache(sid): row["why"] = "on the 5-minute cache, cold by now (hive-meta L234)"
-                elif not LO <= t0 - last <= HI: row["why"] = f"outside {LO // 60}-{HI // 60} min idle"
+                elif ctx < floor: row["why"] = f"context {ctx // 1000} k under {floor // 1000} k"
+                elif early and not short_cache(sid): row["why"] = "on the 1-hour cache: `tick` has it"
+                elif early and "opus" not in str(model): row["why"] = "not an Opus chat"
+                elif short_cache(sid) and not early: row["why"] = "on the 5-minute cache, cold by now (hive-meta L234)"
+                elif not lo <= t0 - last <= hi: row["why"] = f"outside {span} idle"
         row["spec"] = bool(sid) and (DIR / "spec" / f"{sid}.json").exists()
-        if any_idle or not row["why"] or row["why"].startswith("outside ") and LO - 600 <= (row.get("idle", 0) * 60) <= HI: rows.append(row)
+        if any_idle or not row["why"] or row["why"].startswith("outside ") and lo - 600 <= (row.get("idle", 0) * 60) <= hi: rows.append(row)
     tails.save()
     return rows
 
@@ -305,15 +316,16 @@ def command(spec, sid, line, turns=None, login=None):
     same = bool(login) and (spec.get("env") or {}).get("CLAUDE_CONFIG_DIR") == login
     return out + (["--allow-account-switch"] if same else []) + (["--max-turns", str(turns)] if turns else []) + ["--resume", sid, "--output-format", "json", "--settings", json.dumps({"disableAllHooks": True})]
 
-def waking(n):
-    """The starter marked a wake for this agent in the last WAKING_S seconds (starter.compacting writes NAME.waking before it reads the lock)."""
-    try: return now() - float((DIR / f"{n}.waking").read_text().split()[0]) < WAKING_S
+def waking(n, last=0):
+    """The starter marked a wake for this agent in the last WAKING_S seconds (starter.compacting writes NAME.waking before it reads the lock), after
+    its `last` call: an older mark is the wake of the run that just ended (4 min after a short run it is still there)."""
+    try: at = float((DIR / f"{n}.waking").read_text().split()[0]); return at > last and now() - at < WAKING_S
     except (OSError, ValueError, IndexError): return False
 
 def still_asleep(row):
     """Nothing moved since the row was read: same last call, inside the window, no newer start of the agent."""
     ts = tail_state(Path(row["path"]))
-    if not ts or ts[0] != row["last"] or ts[3] or not LO <= now() - ts[0] <= HI: return False
+    if not ts or ts[0] != row["last"] or ts[3] or not row["window"][0] <= now() - ts[0] <= row["window"][1]: return False
     r = last_runs().get(row["name"]) or {}
     return r.get("ended") is not None and T(r["start"]["at"]) <= row["last"]
 
@@ -350,7 +362,7 @@ def compact(row, t):
     lock.write_text(f"{os.getpid()} {now()}\n")
     try:
         time.sleep(3)  # a wake the starter launched just before the lock shows up as a run or a waking mark by now
-        why = ("woke while locking" if alive(n) or n in queued() or waking(n) else
+        why = ("woke while locking" if alive(n) or n in queued() or waking(n, row["last"]) else
                "moved or passed the window while earlier rows ran" if not still_asleep(row) else None)
         if why:
             log(trial=t["name"], name=n, session=sid, arm=True, did="skipped", why=why); return
@@ -369,8 +381,8 @@ def compact(row, t):
             warm_units=round(units(wmu)) if wmu else None, units=round(tot) if tot is not None else None)
     finally: lock.unlink(missing_ok=True)
 
-def gate(t):
-    done = []
+def gate(t, f=None, most=GATE_UNITS):
+    f, done = f or FLAG, []
     try:
         for l in OUT.read_text().splitlines():
             e = json.loads(l)
@@ -379,8 +391,8 @@ def gate(t):
     if len(done) < GATE_N: return False
     u = [x for x, _ in done if x is not None]; w = [x for _, x in done if x is not None]
     mu_, mw = (statistics.median(u) if u else None), (statistics.median(w) if w else None)
-    if len(u) < GATE_N // 2 or mu_ > GATE_UNITS or mw is None or mw < GATE_WARM:  # usage unread on most rows: can't show it pays, so stop too
-        FLAG.rename(FLAG.with_name("sleep_compact.json.gated"))
+    if len(u) < GATE_N // 2 or mu_ > most or mw is None or mw < GATE_WARM:  # usage unread on most rows: can't show it pays, so stop too
+        f.rename(f.with_name(f.name + ".gated"))
         log(trial=t["name"], did="gated", n=len(done), median_units=mu_, median_warm=mw); return True
     return False
 
@@ -398,22 +410,47 @@ def tick():
     prune()
     if gate(t): return
     for row in candidates():
-        if row["why"]: continue
-        on = arm(t["name"], row["session"], t.get("share", 0.5))
-        if not on: log(trial=t["name"], name=row["name"], session=row["session"], arm=False, did="control", idle_min=round(row["idle"], 1), ctx=row["ctx"]); continue
-        w = stop_word(row["name"], row["last"]) if t.get("skip_stop") else None
-        if w and w in t["skip_stop"]: log(trial=t["name"], name=row["name"], session=row["session"], arm=True, did="skipped", why=f"stop {w}"); continue
-        if not row["spec"]: log(trial=t["name"], name=row["name"], session=row["session"], arm=True, did="skipped", why="no launch spec"); continue
-        held = login_held(row["login"], row.get("api_model") or row["model"])
-        if held: log(trial=t["name"], name=row["name"], session=row["session"], arm=True, did="skipped", why=f"login at its limit until {iso(held)}"); continue
-        compact(row, t)
+        if not row["why"] and chosen(row, t, row["session"]): compact(row, t)
 
-def dry(any_idle):
-    t = flag(); name = (t or {}).get("name") or "(no trial)"; share = (t or {}).get("share", 0.5)
-    print(f"flag: {'on, trial ' + name if t else 'off'}; window {LO // 60}-{HI // 60} min idle, context >= {FLOOR // 1000} k; at {iso()}")
-    rows = candidates(any_idle)
+def chosen(row, t, key):
+    """Is this eligible sleep to be shortened? Every no is logged: the control arm (a hash of key), a listed stop word, no spec, a login at its limit."""
+    no = lambda **k: log(trial=t["name"], name=row["name"], session=row["session"], **k)
+    if not arm(t["name"], key, t.get("share", 0.5)): return no(arm=False, did="control", idle_min=round(row["idle"], 1), ctx=row["ctx"])
+    w = stop_word(row["name"], row["last"]) if t.get("skip_stop") else None
+    if w and w in t["skip_stop"]: return no(arm=True, did="skipped", why=f"stop {w}")
+    if not row["spec"]: return no(arm=True, did="skipped", why="no launch spec")
+    held = login_held(row["login"], row.get("api_model") or row["model"])
+    if held: return no(arm=True, did="skipped", why=f"login at its limit until {iso(held)}")
+    return True
+
+def compact_or_say(row, t):
+    """compact in a thread: what breaks it goes to the log, for a thread's error fails no unit."""
+    try: compact(row, t)
+    except Exception as e: log(trial=t["name"], name=row["name"], session=row["session"], arm=True, did="failed", said=f"{type(e).__name__}: {e}"[:300])
+
+def early(look=30, most_s=420):
+    """The 4-minute shortening. Looks once, and again every `look` s while a shortening runs; after most_s it starts no more, so the unit ends in time."""
+    t1, taken, going = now(), set(), []
+    while True:
+        t = flag(EARLY) if now() - t1 < most_s and FLAG.exists() else None
+        if t and not boxed() and not gate(t, EARLY, EARLY_UNITS):
+            t.setdefault("skip_stop", ["Done"])
+            for row in candidates(early=True):
+                if row["why"] or (row["session"], row["last"]) in taken: continue
+                taken.add((row["session"], row["last"]))
+                if not chosen(row, t, row["name"]): continue
+                if len(going) >= EARLY_MAX: log(trial=t["name"], name=row["name"], session=row["session"], arm=True, did="skipped", why=f"{EARLY_MAX} others were being shortened"); continue
+                going.append(threading.Thread(target=compact_or_say, args=(row, t))); going[-1].start()
+        end = now() + look
+        while going and now() < end: going[0].join(1); going = [x for x in going if x.is_alive()]
+        if not going: return
+
+def dry(any_idle, early=False):
+    t = flag(EARLY if early else None); name = (t or {}).get("name") or "(no trial)"; share = (t or {}).get("share", 0.5)
+    print(f"flag: {'on, trial ' + name if t else 'off'}; window {f'{EARLY_LO}-{EARLY_HI} s' if early else f'{LO // 60}-{HI // 60} min'} idle, context >= {(EARLY_FLOOR if early else FLOOR) // 1000} k; at {iso()}")
+    rows = candidates(any_idle, early)
     for r in sorted(rows, key=lambda r: r.get("idle", 0)):
-        a = arm(name, r["session"], share) if r["session"] else None
+        a = arm(name, r["name"] if early else r["session"], share) if r["session"] else None
         w = stop_word(r["name"], r["last"]) if r.get("last") else None; skip = (t or {}).get("skip_stop") or []
         what = r["why"] or (f"skipped: stop {w}" if a and w in skip else "WOULD COMPACT" if a and r["spec"] else "would compact, but no launch spec yet" if a else "control (logged, not compacted)")
         print(f"  {r['name']:8} {str(r['session'])[:8]}  idle {r.get('idle', 0):5.1f} min  ctx {r.get('ctx', 0) / 1e3:5.1f} k  {str(r['model']):7} arm {'on ' if a else 'off'}  stop {str(w):8} {what}")
@@ -422,5 +459,6 @@ def dry(any_idle):
 if __name__ == "__main__":
     cmd = sys.argv[1] if len(sys.argv) > 1 else "dry"
     if cmd == "tick": tick()
-    elif cmd == "dry": dry("--any" in sys.argv)
+    elif cmd == "early": early()
+    elif cmd == "dry": dry("--any" in sys.argv, "--early" in sys.argv)
     else: sys.exit(__doc__)

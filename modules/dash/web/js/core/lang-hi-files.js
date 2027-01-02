@@ -43,4 +43,5 @@ export default {
   "Older version of this file": "इस फ़ाइल का पुराना संस्करण",
   "Newer version of this file": "इस फ़ाइल का नया संस्करण",
   "Newest version of this file.": "इस फ़ाइल का नवीनतम संस्करण।",
+  "read from the merged branch": "मिलाई गई ब्रांच से पढ़ा गया",
 };

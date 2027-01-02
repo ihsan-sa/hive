@@ -1187,11 +1187,14 @@ def focus_nudge(name, rec):
             _, last = f.read_text().split()
             results_from = max(results_from, float(last))
         except (OSError, ValueError): pass
-        posts = focus.board_posts(); st = focus.state()  # once: a state() per thread posted in took ~1.3 s each, and a run in 9 threads (aef1b, 11-23 19:08) ran the Stop hook past its 10 s timeout, so it was killed before asking
-        summary = "\n\n".join(focus.summary_nudges(name, thread, results_from, posts, st=st))
+        # the board's lines about this run and the cards as they stand answer whether anything is owed; only a reminder that is due reads the rest (2027-01-02:
+        # the end of a run took 5 s, 4 of them here, and nearly every one had nothing owed)
+        about = lambda posts: {thread, *focus.threads_posted(name, thread, back, posts)}
+        recs = focus.records(); posts = focus.run_posts(name, about); st = focus.state(focus.standing(recs)); tagged = focus.ever_tagged(recs)  # once: a state() per thread posted in took ~1.3 s each, and a run in 9 threads (aef1b, 11-23 19:08) ran the Stop hook past its 10 s timeout, so it was killed before asking
+        summary = "\n\n".join(focus.summary_nudges(name, thread, results_from, focus.board_posts(), st=focus.state(recs)) if focus.summary_nudges(name, thread, results_from, posts, st=st) else [])
         ths = focus.threads_posted(name, thread, since, posts)
         ths += [th for th in focus.threads_posted(name, thread, back, posts) if th not in ths]  # this run's first
-        msg = "\n\n".join(x for x in (summary, *(focus.file_nudge(name, th, back, posts, st=st, run_since=since) for th in ths)) if x)
+        msg = "\n\n".join(x for x in (summary, *(focus.file_nudge(name, th, back, posts, st=st, run_since=since, tagged=tagged) for th in ths)) if x)
     except Exception: return None
     if not msg: return None
     if summary:

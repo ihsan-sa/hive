@@ -430,7 +430,8 @@ ln -sf /dev/null /etc/systemd/system/wsl-pro.service
     "}"
   )
   # A PC whose rules refuse script files keeps the plain process. No quotes in it: it goes into a shortcut and into a script.
-  $keep = '--headless powershell.exe -NoProfile -ExecutionPolicy Bypass -Command try { & $env:LOCALAPPDATA\Hive\bin\hive-keep.ps1 } catch { ' + $stay + ' }'
+  # PowerShell by its full path: started from a window whose PATH has lost its folder, the loop never came up, with the old one already stopped.
+  $keep = '--headless ' + (Join-Path $env:windir 'System32\WindowsPowerShell\v1.0\powershell.exe') + ' -NoProfile -ExecutionPolicy Bypass -Command try { & $env:LOCALAPPDATA\Hive\bin\hive-keep.ps1 } catch { ' + $stay + ' }'
   try { Set-Content -Encoding ASCII (Join-Path $bin 'hive-keep.ps1') $keepBody } catch { $keep = '--headless ' + $stay }
   $conhost = Join-Path $env:windir 'System32\conhost.exe'
   # A shortcut is saved under a plain path and then copied into place: Windows' shortcut maker can't write to a path with
@@ -449,6 +450,14 @@ ln -sf /dev/null /etc/systemd/system/wsl-pro.service
       Copy-Item -LiteralPath (Join-Path $tmp 'Hive.lnk') -Destination (Join-Path $to 'Hive.lnk') -Force
     } finally { Remove-Item -LiteralPath $tmp -Recurse -Force -ErrorAction SilentlyContinue }
   }
+  # Running this line again brings a new loop, and the old one still runs with the script it read when it began: the new one would step aside for it
+  # until the next sign-in. So the old one goes first. Only this sign-in's, and the system stays up in the seconds between.
+  try {
+    $here = (Get-Process -Id $PID).SessionId
+    Get-CimInstance Win32_Process -Filter "Name='powershell.exe'" -ErrorAction Stop |
+      Where-Object { $_.SessionId -eq $here -and $_.ProcessId -ne $PID -and $_.CommandLine -like '*\Hive\bin\hive-keep.ps1*' } |
+      ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction Stop; Wait-Process -Id $_.ProcessId -Timeout 20 -ErrorAction SilentlyContinue }   # gone before the new one asks for its name
+  } catch { }
   try { Start-Process $conhost -ArgumentList $keep } catch { Note "Couldn't keep the Hive running in the background: $_. It runs while a hive window is open." }
   try { Save-Link 'Startup' $conhost $keep } catch { Note "Couldn't set the Hive to start when you sign in: $_. After a restart, run hive open in a window." }
   # The Hive asks the owner of an older install to run this line again (update.py keep_note). This mark says it has been.

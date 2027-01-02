@@ -466,8 +466,15 @@ main() {
   fi
   stage vm-start "starting the VM failed"
   rm -f "$D/vm-off"
-  [ "$("$L" list "$VM" --format '{{.Status}}' 2>/dev/null)" = Running ] || "$L" start --tty=false "$VM" \
-    || { vm_why "$LIMA_HOME/$VM/ha.stderr.log"; die "the VM didn't start. Its log is in $LIMA_HOME/$VM/ha.stderr.log"; }
+  tries=1
+  until [ "$("$L" list "$VM" --format '{{.Status}}' 2>/dev/null)" = Running ] || "$L" start --tty=false "$VM"; do
+    # Lima makes this log once Ubuntu's image is down, just before the VM boots. No log: the download was cut off (GitHub's Mac, 2027-01-02).
+    if [ ! -e "$LIMA_HOME/$VM/ha.stderr.log" ]; then
+      [ "$tries" -lt 3 ] || { stage vm-download "the VM's download failed"; die "couldn't get the Linux VM ready: Lima's reason is above. If it says a download failed, check your connection and run this line again"; }
+      tries=$((tries + 1)); echo "The Linux VM's download didn't finish. Trying again ($tries of 3)..."; sleep 10; continue
+    fi
+    vm_why "$LIMA_HOME/$VM/ha.stderr.log"; die "the VM didn't start. Its log is in $LIMA_HOME/$VM/ha.stderr.log"
+  done
 
   # The normal Linux install, as root in the VM. Run again, it updates.
   stage vm-install "the install in the VM failed"

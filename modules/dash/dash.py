@@ -15,7 +15,7 @@ The web page is web/ next to this file; it does all its own counting in the brow
   hive-dash serve [--port P] web UI on http://127.0.0.1:P/ (loopback only; default 8077)
   hive-dash --json          the snapshot as JSON
 """
-import base64, bisect, inspect, math, ipaddress, socket, urllib.parse, email.utils, shlex, errno, fcntl, gzip, hashlib, hmac, importlib.util, json, mmap, os, pty, pwd, re, secrets, select, shutil, signal, sqlite3, unicodedata, stat, struct, subprocess, sys, tempfile, termios, threading, time, zlib, contextlib
+import base64, bisect, concurrent.futures, inspect, math, ipaddress, socket, urllib.parse, email.utils, shlex, errno, fcntl, gzip, hashlib, hmac, importlib.util, json, mmap, os, pty, pwd, re, secrets, select, shutil, signal, sqlite3, unicodedata, stat, struct, subprocess, sys, tempfile, termios, threading, time, zlib, contextlib
 from datetime import datetime, timezone
 from pathlib import Path
 from urllib.parse import urlsplit, urlunsplit
@@ -2336,9 +2336,9 @@ def kb_forget(wait=None):
     lock, which a first build elsewhere can hold for minutes) and finishes there. `kb find` refreshes at each call of its own anyway.
     Returns None when search is up to date, else the words the window shows."""
     try:
-        with kb_index_lock: kb_index_memo.update(t=0, items=[], more=False)
+        with kb_index_lock: kb_index_memo.update(t=0, items=[], more=False, kept=0); kb_drop(kb_index_file())
         KB_LINES_GEN[0] += 1; KB_LINES_MEMO.clear()   # the lines search kept hold the notes' own words
-        with KB_GEN_LOCK: kb_map_memo.update(t=0, v=None, gen=kb_map_memo["gen"] + 1); KB_TEXTS.clear()
+        with KB_GEN_LOCK: kb_map_memo.update(t=0, v=None, gen=kb_map_memo["gen"] + 1); KB_TEXTS.clear(); kb_drop(kb_map_file())
         kb_hist_memo.update(t=0, head="", v=None, gen=kb_hist_memo["gen"] + 1); kb_tool_memo["fresh"] = 0
         mod = kb_tool()
         if not mod: return None if not (HOME / "core" / "kb.py").is_file() else KB_SEARCH_LATE   # no search tool, so no index to go stale
@@ -3131,7 +3131,8 @@ def text(s, width=None):
 SECRET = re.compile(r"-----BEGIN [A-Z ]*PRIVATE KEY-----.*?(?:-----END [A-Z ]*PRIVATE KEY-----|\Z)"
                     r"|(?:gh[pousr]_|github_pat_|xox[abp]-|\bsk-(?:ant|or|proj|svcacct|admin)-)[\w-]+|\bsk-[A-Za-z0-9]{20,}|\bAKIA[0-9A-Z]{16}\b|\bAIza[\w-]{30,}|\b[rs]k_live_\w{8,}|\bxapp-[\w-]{8,}"
                     r"|Bearer\s+[\w.+/=-]{8,}|(?<=://)[^\s/:@\"'<>]{1,80}:[^\s/@\"'<>]{6,}(?=@)"
-                    r"|(?P<label>(?:api[_-]?key|passw(?:or)?d|secret|token)(?:\\?[\"'])?\s*[=:]\s*(?:\\?[\"'])?|--(?:api-key|password|secret|token)\s+[\"']?)[\w.+/=-]{8,}", re.I | re.S)
+                    r"|(?P<label>(?:(?:api|access)[_-]?key|passw(?:or)?d|secret|token)(?:\\{0,7}[\"'])?\s*[=:]\s*(?:\\{0,7}[\"'])?|--(?!no-|with-|without-|new-secret\b)(?:[a-z0-9]{1,30}[-_]){0,3}(?:api[-_]?key|access[-_]key|passw(?:or)?d|secret|token)"   # --token, --access-token, --db-password; the Hive's own --new-secret takes no value, nor does gh's --with-token
+                    r"(?:\s+(?:\\{0,7}[\"'])?|\\{0,7}[\"']\s*,(?:\s|\\{1,7}[nrt])*\\{0,7}[\"'](?!(?-i:--[a-z]+(?:-[a-z]+)*)\\{0,7}[\"'])))[\w.+/=-]{8,}", re.I | re.S)   # \\{0,7}: a quote inside JSON, escaped up to three times; ["--token", "VALUE"] too, over lines as well, but not a list of options
 
 
 def redact(s):
@@ -5277,9 +5278,9 @@ def old_dir(): return STATE / "old-parts"
 
 def _part_tag(f, a, b):
     """The name of the bytes from a to b of the open file f: their hash, so a part that was edited (words taken out of the board) has another name."""
-    h = hashlib.blake2b(digest_size=20); f.seek(a)
+    h = hashlib.blake2b(digest_size=20)
     while a < b:
-        blk = f.read(min(1 << 20, b - a))
+        blk = os.pread(f.fileno(), b - a, a)   # all of it in one go: after each read and each hash this waits for Python's lock, and by 1 MB at a time that made 0.2 s into 3.7 while a page was opening (2027-01-01). Moves nothing in f, so several can read at once
         if not blk: break
         h.update(blk); a += len(blk)
     return h.hexdigest()
@@ -5399,8 +5400,9 @@ def old_parts(path, upto, short=False, log=False):
     try:
         with open(path, "rb") as f:
             out = _part_edges(f, f.seek(0, 2))
+            with concurrent.futures.ThreadPoolExecutor(4) as ex: tags = iter(list(ex.map(lambda p: _part_tag(f, *p[:2]), out)))
             for p in out:
-                p[2] = _part_tag(f, *p[:2]); names[p[2]] = 1
+                p[2] = next(tags); names[p[2]] = 1
                 if (s := _short_tag(p[2], LOG_RULE if log else SHORT_RULE)) and (log or _part_old(f, *p[:2])):
                     names[s] = 1   # a page opened before this was built still asks for the whole form: both packed copies stay
                     if short: p[2] = s
@@ -7277,7 +7279,8 @@ def pdf_page_png(f, p, src=None):
     return out.read_bytes()
 KB_TEXT_MAX, KB_LIST_MAX, KB_INDEX_MAX, KB_HITS_MAX = 512 * 1024, 2000, 200000, 200   # the index was full at 40,000: 88,000 of the 98,000 project files weren't in it (2026-12-29)
 KB_SEARCH = threading.Semaphore(2)
-kb_index_memo = {"t": 0, "items": [], "more": False}
+kb_index_memo = {"t": 0, "items": [], "more": False, "kept": 0}   # kept: when it was last saved
+KB_INDEX_KEEP_S = 1800
 kb_index_lock = threading.Lock()
 
 
@@ -7924,6 +7927,39 @@ def kb_index_read():
         items += kb_walk(rel, depth, KB_INDEX_MAX - len(items))
     items.sort(key=lambda x: (not x[0].startswith("kb/"), x[0].count("/"), -x[1]))   # the order a search shows, so the first 60 it meets are the best of them all
     kb_index_memo.update(t=time.time(), items=items, more=len(items) >= KB_INDEX_MAX)
+    if time.time() - kb_index_memo["kept"] < KB_INDEX_KEEP_S: return
+    kb_index_memo["kept"] = time.time(); kb_keep(kb_index_file(), items)
+
+
+def kb_index_file(): return HOME / ".cache" / "hive-dash" / "file-names.json"
+def kb_map_file(): return HOME / ".cache" / "hive-dash" / "notes-map.json"
+
+
+def kb_keep(f, v):
+    """Save a list for the next start, for this user only. One that can't be saved is read anew then, as it was before."""
+    tmp = f.with_name(f"{f.name}.{os.getpid()}.tmp")
+    try:
+        f.parent.mkdir(parents=True, exist_ok=True)
+        with open(os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "w") as out: out.write(json.dumps(v))
+        os.replace(tmp, f)
+    except OSError: tmp.unlink(missing_ok=True)
+
+
+def kb_drop(f):
+    """Delete a saved list: after a wipe it still holds the old names. One that won't go is written over by the next read."""
+    try: f.unlink(missing_ok=True)
+    except OSError: pass
+
+
+def kb_index_load():
+    """The list the last run saved, stamped old, so the first visits after a restart don't wait for the walk: it took 24 and 38 s on a busy machine
+    (2027-01-02). Names the rules leave out today are dropped. False when there is none. The caller holds kb_index_lock."""
+    try: items = [(str(p), float(t)) for p, t in json.loads(kb_index_file().read_text())]
+    except (OSError, ValueError, TypeError): return False
+    ok = {n: kb_name_ok(n) and n not in KB_SKIP for n in {n for p, _ in items for n in p.split("/")}}
+    items = [x for x in items if all(ok[n] for n in x[0].split("/")) and not any(x[0].startswith(d + "/") for d in KB_WALK_SKIP)]
+    if items: kb_index_memo.update(t=1, items=items, more=len(items) >= KB_INDEX_MAX)
+    return bool(items)
 
 
 def kb_index_again():
@@ -7952,22 +7988,28 @@ def kb_index_warm():
     """Read the Knowledge page's lists once at start so the first visit finds them, each stamped old so a visit still looks again and misses no new note.
     The notes map goes first: it is what the page shows and reads in under a second, while the index took 8 s and the history 5 on a busy machine. Behind them
     it kept a visitor 40 s after a restart waiting for 5 s, and one before it was read at start for 23 (2027-01-01)."""
-    t = time.time()
-    try: kb_map(); kb_map_memo["t"] = 1; print(f"kb_map: first read in {time.time() - t:.1f} s", flush=True)
+    with kb_index_lock:
+        if not kb_index_memo["t"]: kb_index_load()
+    t = time.time(); kb_map_load()
+    try:
+        kb_map()
+        with kb_map_lock: kb_map_memo["t"] = 1   # with a saved one, kb_map left the reading to a thread: the walk waits its turn
+        print(f"kb_map: first read in {time.time() - t:.1f} s", flush=True)
     except Exception as e: print("kb_map", repr(e)[:300], flush=True)   # the other two are still read
     with kb_index_lock:
-        kb_index_read(); kb_index_memo["t"] = 1
+        t = time.time(); kb_index_read(); kb_index_memo["t"] = 1; print(f"kb_index: first walk in {time.time() - t:.1f} s", flush=True)
     try: kb_history()   # 5 to 12 s the first time (2026-12-24), under one after that
     except OSError: pass
 
 
 def kb_index(wait=False):
     """Every file's path and time, for name search and "changed lately". Bounded. Past a minute old it is handed back as it is while a thread reads the new one: the walk takes 3 to 10 s on the machine (40,000 files,
-    timed 2026-11-29), and a search that waited on it took that long before showing anything (friction D22). Only the very first read waits."""
+    timed 2026-11-29), and a search that waited on it took that long before showing anything (friction D22). Only the very first read waits,
+    and one that waited for another's walk takes that list, old stamp and all, instead of walking again."""
     if time.time() - kb_index_memo["t"] < 60: return kb_index_memo
     if wait or not kb_index_memo["t"]:
         with kb_index_lock:
-            if time.time() - kb_index_memo["t"] >= 60: kb_index_read()
+            if (wait and time.time() - kb_index_memo["t"] >= 60) or not kb_index_memo["t"]: kb_index_read()
     elif kb_index_lock.acquire(blocking=False): threading.Thread(target=kb_index_again, daemon=True).start()
     return kb_index_memo
 
@@ -8140,6 +8182,14 @@ KB_LINK_THING = {"mockup", "mockups", "prototype", "prototypes", "page", "pages"
 KB_LINK_DAYS = 14
 
 
+def kb_whole_posts(mod, c, q):
+    """The board's posts that hold every word of q, best first. Asking for any of the words read a row or two of each of the thousands of posts
+    with "page" in them: 50 MB for one search, 4 to 18 s on a busy disk; this reads about 11 MB (01012039cd2c)."""
+    words, phrases = mod.terms(q); words = [w for w in words if w not in mod.NOISE] or words
+    rows = mod.rank(c, mod.fts_expr(words, phrases, True, "AND"), 400, " AND doc.source=?", ("board",))
+    return mod.rerank(c, mod.hydrate(c, rows), words, None, phrases)
+
+
 def kb_link_posts(mod, c, q, n=3):
     """The posts of the last two weeks that give a link for q, best first, when q asks for one ("new site preview url"); else []. They go above
     the rest: an old project note often holds the word "url" and an address that has gone (aeadf, 12250826ca37)."""
@@ -8147,7 +8197,7 @@ def kb_link_posts(mod, c, q, n=3):
     want = {w.lower().strip("?.,:;!'\"") for w in rest} - {""}
     asked = len(rest) < len(ws); thing = bool(want & KB_LINK_THING and want - KB_LINK_THING)   # "hivelab mockup" (a8cb8, 12281433b2ec): four notes about the mockup stood above the post with its address; "hive pulse board page" (af12f, 01011426ad97): the post stood 139th
     if not want or not (asked or thing): return []
-    hits = mod.search(c, " ".join(rest), src="board", spell=False)[0]
+    hits = mod.search(c, " ".join(rest), src="board", spell=False)[0] if asked else kb_whole_posts(mod, c, " ".join(rest))   # half the words will do when a link is asked for
     days = {time.strftime("%m-%d", time.localtime(time.time() - 86400 * d)) for d in range(-1, KB_LINK_DAYS + 1)}   # a post's date has no year; -1: it may be on UTC's day
     out = []
     for x in hits:
@@ -8285,8 +8335,17 @@ def kb_map_read():
     v = {"notes": out, "sources": kb_sources()}
     for rel in [x for x in list(KB_TEXTS) if x not in notes and not (HOME / x).is_file()]: KB_TEXTS.pop(rel, None)
     with KB_GEN_LOCK:
-        if gen == kb_map_memo["gen"]: kb_map_memo.update(t=time.time(), v=v)   # else a note was moved meanwhile, and this may still name the old place
+        if gen == kb_map_memo["gen"]: kb_map_memo.update(t=time.time(), v=v); kb_keep(kb_map_file(), v)   # else a note was moved meanwhile, and this may still name the old place
     return v
+
+
+def kb_map_load():
+    """The notes map the last run saved, stamped old: the first read after a restart took 6 to 19 s on a busy machine, and whoever came then waited for it
+    (2027-01-02). None is used if it names a note the rules leave out today."""
+    try: v = json.loads(kb_map_file().read_text()); paths = [n["path"] for n in v["notes"]]; v["sources"]
+    except (OSError, ValueError, TypeError, KeyError): return
+    with KB_GEN_LOCK:
+        if paths and not kb_map_memo["v"] and all(kb_name_ok(p) and p not in KB_SKIP for p in {p for x in paths for p in x.split("/")}): kb_map_memo.update(t=1, v=v)
 
 
 kb_hist_memo, kb_blob_memo, kb_hist_lock = {"t": 0, "head": "", "v": None, "gen": 0, "late": False}, {}, threading.Lock()
@@ -11936,7 +11995,7 @@ def config_providers():
 class CodexSignIn:
     """`codex login --device-auth`: Codex prints a link and a one-time code, the person enters it in their own browser. One at a time,
     into one folder: ~/.codex, or a new ~/.codex-N for "Add another Codex login"."""
-    def __init__(self): self.lock, self.proc, self.st = threading.Lock(), None, {"state": "idle"}
+    def __init__(self): self.lock, self.proc, self.watcher, self.st = threading.Lock(), None, None, {"state": "idle"}
 
     def view(self):
         with self.lock: st = dict(self.st)
@@ -11956,14 +12015,18 @@ class CodexSignIn:
                 if login not in homes: raise ValueError("there's no such Codex login")
                 home = homes[login]
             home.mkdir(mode=0o700, exist_ok=True)
-            self.proc = subprocess.Popen(["codex", "login", "--device-auth"], env=codex_env(home), stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+            apart = None
+            if (home / "auth.json").exists():   # Codex deletes the old sign-in the moment a new one starts: it works in a folder of its own, and watch() moves the new one in
+                apart = home / ".signin"; shutil.rmtree(apart, ignore_errors=True); apart.mkdir(mode=0o700)
+                if (home / "config.toml").is_file(): shutil.copy(home / "config.toml", apart)   # it can say which workspace may sign in
+            self.proc = subprocess.Popen(["codex", "login", "--device-auth"], env=codex_env(apart or home), stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
                                          stderr=subprocess.STDOUT, text=True, errors="replace", start_new_session=True)
             self.st = {"state": "starting", "login": login}
-            threading.Thread(target=self.watch, args=(self.proc,), daemon=True).start()
+            self.watcher = threading.Thread(target=self.watch, args=(self.proc, home, apart), daemon=True); self.watcher.start()
             t = threading.Timer(960, self.stop, args=(self.proc,)); t.daemon = True; t.start()  # the code lasts 15 minutes
         return self.view()
 
-    def watch(self, proc):
+    def watch(self, proc, home, apart):
         for line in proc.stdout:
             text = ANSI.sub("", line)
             with self.lock:
@@ -11976,10 +12039,32 @@ class CodexSignIn:
         CODEX_IN.clear()
         with self.lock:
             if self.proc is not proc: return
-            if self.st.get("state") == "cancelled": return
-            login = self.st.get("login")
-            self.st = {"state": "done", "login": login} if rc == 0 else {"state": "failed", "login": login, "error": "Codex's sign-in ended before it finished. Try again."}
-        if rc == 0: sync_accounts()
+            login, ok = self.st.get("login"), rc == 0 and self.st.get("state") != "cancelled"
+            if apart:
+                if ok:
+                    try: (apart / "auth.json").replace(home / "auth.json")
+                    except OSError: ok = False
+                shutil.rmtree(apart, ignore_errors=True)
+            gone = not ok and self.clear_away(login)
+            if self.st.get("state") != "cancelled":
+                self.st = {"state": "done", "login": login} if ok else {"state": "failed", "login": login, "error": "Codex's sign-in ended before it finished. Try again."}
+        CODEX_IN.clear()
+        if ok or (gone and login in config_providers()): sync_accounts()
+
+    LEFT = {"log", "log/codex-login.log", "auth.lock", "auth.json.lock"}   # what codex 0.180 itself leaves when nobody signed in
+
+    def clear_away(self, login):
+        """After a sign-in that came to nothing: an added login's folder goes if it is empty, and is put aside, as in remove(), if it holds only LEFT. Never ~/.codex. True if it went."""
+        home = HOME / f".{login}"
+        if login == "codex" or home.is_symlink(): return False
+        try:
+            has = {p.relative_to(home).as_posix() for p in home.rglob("*")}
+            if not has: home.rmdir()
+            elif has <= self.LEFT:
+                aside = STATE / "removed"; aside.mkdir(parents=True, exist_ok=True); aside.chmod(0o700)
+                home.rename(aside / f"{login}-{time.time_ns()}")
+        except OSError: pass
+        return not home.exists()
 
     def stop(self, proc):
         if proc.poll() is None:
@@ -11988,9 +12073,9 @@ class CodexSignIn:
 
     def cancel(self):
         with self.lock:
-            proc = self.proc
+            proc, watcher = self.proc, self.watcher
             if proc and proc.poll() is None: self.st = {**self.st, "state": "cancelled"}
-        if proc: self.stop(proc)
+        if proc: self.stop(proc); watcher.join(3)   # so the answer no longer lists the folder watch() takes away
         return self.view()
 
     def remove(self, login):

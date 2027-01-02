@@ -204,6 +204,10 @@ FIRST = {
 ASK_HEAD = re.compile(r"^(@\S+ )?(reply to message \w+: )?\([^)]*\) ?")
 POST_HEAD = re.compile(r"^\[(\w+)\] (\S+) (\S+)(?: -> ([^(]*))? ?(?:\(thread ([\w.-]+)\))?")
 
+# The test rounds write as person-test, so their chats get the line the person's own get (an agent asked "which kindle should i get" by
+# a test round got none, and answered from two news pages, 2027-01-01).
+PEOPLE = ("person", "person-test")
+
 def ask_pointer_on(): return config().get("skill_ask_pointer") is True
 
 # A letter pasted whole ("Hi Ricky, ... Kind regards") is an outreach job with no ask words in it: 14 of the person's 15 such posts,
@@ -231,7 +235,7 @@ def person_words(out, ok=None):
     for line in (out or "").splitlines():
         if (m := POST_HEAD.match(line)):
             pid, at, who, to, thread = m.groups()
-            mine = who == "person" and (ok is None or ok({"id": pid, "at": at, "to": (to or "").split(), "thread": thread})); continue
+            mine = who in PEOPLE and (ok is None or ok({"id": pid, "at": at, "to": (to or "").split(), "thread": thread})); continue
         if mine: words.append(line.strip())
     return "\n".join(w for w in words if w and not w.startswith("✓ posted"))
 
@@ -302,15 +306,25 @@ def ours(p, rec, cue, since):
     if str(p.get("at") or "")[:19] < since[:19]: return False
     return str(rec.get("name") or "").lower() in to if to else p.get("thread") == rec.get("thread")
 
+def woke_words(rec, board, seen_file):
+    """The person's post that woke this run, once a run. A fresh agent has the ask in its first message and may never run `hive read`."""
+    pid = str(rec.get("post") or "")
+    try:
+        if not pid or "woke" in Path(seen_file).read_text().split(): return ""
+    except OSError: pass
+    Path(seen_file).parent.mkdir(parents=True, exist_ok=True)
+    with open(seen_file, "a") as fh: fh.write("woke\n")
+    return thread_words(board_tail(board), rec.get("thread"), lambda p: p.get("id") == pid)
+
 def thread_words(lines, thread, ok):
     """The person's posts in THREAD that OK says yes to, with their attached text files, from the board's last LINES. `hive read ... |
     tail -40` cuts a long post's header off, so its words never count as the person's in the printed output (12041732c9fe, 12-04)."""
     words = []
     for line in lines if thread else ():
-        if '"person"' not in line or thread not in line: continue
+        if '"person' not in line or thread not in line: continue
         try: p = json.loads(line)
         except ValueError: continue
-        if not isinstance(p, dict) or p.get("from") != "person" or p.get("thread") != thread or not ok(p): continue
+        if not isinstance(p, dict) or p.get("from") not in PEOPLE or p.get("thread") != thread or not ok(p): continue
         words.append(str(p.get("text", "")))
         words.append(attached((f.get("path", "") for f in p.get("files") or [] if isinstance(f, dict)), words[-1]))
     return "\n".join(w for w in words if w)
@@ -319,13 +333,15 @@ def ask_pointer(payload, seen_file, rec=None, board=None):
     """The line core/inbox.py adds after an `hive read` whose output holds a post of the person's that reads like an app
     skill's job: once per skill per run (seen_file, shared with pointer). Empty while config.json "skill_ask_pointer" is not true.
     With the run's record and the board, only a post that is this run's ask counts (`ours`), and those in the thread read (or the
-    run's own) count whatever the read's pipe kept of them."""
+    run's own) count whatever the read's pipe kept of them. Any other command: the post that woke the run, once."""
     if not ask_pointer_on() or payload.get("tool_name") != "Bash": return ""
     cmd = (payload.get("tool_input") or {}).get("command", "")
-    if not re.search(r"\bh2 read\b", cmd): return ""
+    read = re.search(r"\bh2 read\b", cmd)
+    if not read and not (rec and board): return ""
     resp = payload.get("tool_response") or {}
     out = resp.get("stdout", "") if isinstance(resp, dict) else str(resp)
-    if not (rec and board): words = person_words(out)
+    if not read: words = woke_words(rec, board, seen_file)
+    elif not (rec and board): words = person_words(out)
     else:
         m = re.search(r"--thread[ =]([\w.-]+)", cmd)
         thread = m.group(1) if m else rec.get("thread")

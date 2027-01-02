@@ -43,4 +43,5 @@ export default {
   "Older version of this file": "Version plus ancienne de ce fichier",
   "Newer version of this file": "Version plus récente de ce fichier",
   "Newest version of this file.": "Version la plus récente de ce fichier.",
+  "read from the merged branch": "lu dans la branche fusionnée",
 };

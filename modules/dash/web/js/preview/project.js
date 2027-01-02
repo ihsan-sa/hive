@@ -215,7 +215,7 @@ function decks(ds, open, find) {
     e.addEventListener("toggle", () => { if (!find) open[e.open ? "add" : "delete"](at); }); return e;
   });
 }
-/** One report or paper: its name, what it is, the folder it is in (many are called REPORT.md) and its age. A text that is merged and in no copy here can't be opened, and says so. */
+/** One report or paper: its name, what it is, the folder it is in (many are called REPORT.md) and its age. A Word file that is merged and in no copy here can't be opened, and says so. */
 function paper(d) {
   const b = h("button", { type: "button", class: "dgn-mrow", "data-k": "doc " + d.main, title: d.main, disabled: !d.path || null }, kindIcon(d.main), h("span", null, d.name), d.kind === "deck" ? null : word(d.main), h("span", { class: "meta dgn-dir" }, d.path ? d.kind === "deck" ? d.result ? tr("with its result") : "" : d.main.split("/").slice(0, -1).join("/") : tr("merged, and in no copy on this machine")), when(d.t));
   if (d.path) b.addEventListener("click", () => import("../ui/preview.js").then(m => m.openPreview([{ kb: d.path, ref: d.ref || "", name: d.name }], 0))); return b;

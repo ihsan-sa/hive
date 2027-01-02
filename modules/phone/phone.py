@@ -151,6 +151,19 @@ def stt_dir(gpu):
     raise SystemExit(f"phone: no speech model in {MOD / 'models'}; run: phone setup")
 
 
+def whole(p):
+    """A model file or folder is here and holds something. A machine that died mid-setup leaves files with their name and no content."""
+    if p.is_dir(): return not any(f.is_file() and not f.stat().st_size and f.suffix not in (".lock", ".incomplete") for f in p.rglob("*"))
+    return p.is_file() and p.stat().st_size > 0
+
+
+def keep(part, final):
+    """Give a finished download its name, once it is on the disk."""
+    os.sync()
+    if final.is_dir(): shutil.rmtree(final)
+    part.rename(final)
+
+
 def setup():
     """Build .venv, download the models, then install and start the service. Safe to rerun."""
     gpu = bool(shutil.which("nvidia-smi")) and subprocess.run(["nvidia-smi", "-L"], capture_output=True).returncode == 0
@@ -164,18 +177,21 @@ def setup():
             shutil.rmtree(venv, ignore_errors=True); sys.exit("phone: couldn't make a Python environment: install python3-venv (apt install python3-venv) or uv, then rerun phone setup")
     pkgs = ["faster-whisper", "huggingface_hub", "numpy", "onnx-asr>=0.13"] + (["kokoro-onnx[gpu]", "nvidia-cublas-cu12", "nvidia-cudnn-cu12==9.*"] if gpu else ["kokoro-onnx"])
     run([uv, "pip", "install", "-q", "--python", str(py)] + pkgs if uv else [str(py), "-m", "pip", "install", "-q"] + pkgs)
+    os.sync()
     m = MOD / "models"; m.mkdir(exist_ok=True)
     for f in ("kokoro-v1.0.onnx", "voices-v1.0.bin"):
-        if not (m / f).exists(): run(["curl", "-fsSL", "--retry", "3", "-o", str(m / f) + ".part", KOKORO + f]); (m / (f + ".part")).rename(m / f)
-    if not (m / "speaker-campplus.onnx").exists():
-        run(["curl", "-fsSL", "--retry", "3", "-o", str(m / "speaker-campplus.onnx.part"), SPK_URL]); (m / "speaker-campplus.onnx.part").rename(m / "speaker-campplus.onnx")
-    if (MOD / "speaker.py").exists() and not all((m / cleaner.DIR / f).exists() for f in cleaner.FILES):   # of no use without the voice check
+        if not whole(m / f): run(["curl", "-fsSL", "--retry", "3", "-o", str(m / f) + ".part", KOKORO + f]); keep(m / (f + ".part"), m / f)
+    if not whole(m / "speaker-campplus.onnx"):
+        run(["curl", "-fsSL", "--retry", "3", "-o", str(m / "speaker-campplus.onnx.part"), SPK_URL]); keep(m / "speaker-campplus.onnx.part", m / "speaker-campplus.onnx")
+    if (MOD / "speaker.py").exists() and not all(whole(m / cleaner.DIR / f) for f in cleaner.FILES):   # of no use without the voice check
         (m / cleaner.DIR).mkdir(exist_ok=True)
-        for f, src in cleaner.FILES.items(): run(["curl", "-fsSL", "--retry", "3", "-o", str(m / cleaner.DIR / f) + ".part", f"https://huggingface.co/{cleaner.REPO}/resolve/{cleaner.REVISION}/{src}"]); (m / cleaner.DIR / (f + ".part")).rename(m / cleaner.DIR / f)
+        for f, src in cleaner.FILES.items(): run(["curl", "-fsSL", "--retry", "3", "-o", str(m / cleaner.DIR / f) + ".part", f"https://huggingface.co/{cleaner.REPO}/resolve/{cleaner.REVISION}/{src}"]); keep(m / cleaner.DIR / (f + ".part"), m / cleaner.DIR / f)
+    for n in [STT_GPU if gpu else STT_CPU, talk.ASR]:   # a download cut off by a dead machine would be taken up from its empty files
+        if (m / (n + ".part")).is_dir() and not whole(m / (n + ".part")): shutil.rmtree(m / (n + ".part"))
     for n in ([STT_GPU] if gpu else [STT_CPU]):
-        if not (m / n).is_dir(): run([str(py), "-c", f"from huggingface_hub import snapshot_download as d; d('{STT_REPO[n]}', local_dir={str(m / (n + '.part'))!r})"]); (m / (n + ".part")).rename(m / n)
-    if not (m / talk.ASR).is_dir():
-        run([str(py), "-c", f"from huggingface_hub import snapshot_download as d; d('{talk.ASR_REPO}', local_dir={str(m / (talk.ASR + '.part'))!r}, allow_patterns={talk.ASR_FILES!r})"]); (m / (talk.ASR + ".part")).rename(m / talk.ASR)
+        if not (m / n).is_dir() or not whole(m / n): run([str(py), "-c", f"from huggingface_hub import snapshot_download as d; d('{STT_REPO[n]}', local_dir={str(m / (n + '.part'))!r})"]); keep(m / (n + ".part"), m / n)
+    if not (m / talk.ASR).is_dir() or not whole(m / talk.ASR):
+        run([str(py), "-c", f"from huggingface_hub import snapshot_download as d; d('{talk.ASR_REPO}', local_dir={str(m / (talk.ASR + '.part'))!r}, allow_patterns={talk.ASR_FILES!r})"]); keep(m / (talk.ASR + ".part"), m / talk.ASR)
     print(f"phone: speech ready for the {'GPU' if gpu else 'CPU'}", flush=True)
     unit = MOD / "hive-phone.service"
     if not shutil.which("systemctl"): print(f"No systemd here: run {py} {MOD / 'phone.py'} serve yourself, and keep it running."); return
