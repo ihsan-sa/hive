@@ -398,28 +398,37 @@ def _line_up(a, b):
             off = np.hypot(*(P[:, 2:4] - (P[:, :2] @ m[:, :2].T + m[:, 2])).T); use = off < tol
         D = np.vstack([m + np.array([[1, 0, 0], [0, 1, 0]]), [0, 0, 1]]); M = (D @ np.vstack([M, [0, 0, 1]]))[:2]
     return M, float(np.median(off)), float(use.mean())
-def _reshaped(wa, b, ok):
+def _box(a, r):
+    """The sum within r pixels each way, in a square."""
+    import numpy as np
+    c = np.pad(a.cumsum(0, dtype=np.float64).cumsum(1), ((1, 0), (1, 0))); (y0, y1), (x0, x1) = ((np.clip(np.arange(n) - r, 0, n), np.clip(np.arange(n) + r + 1, 0, n)) for n in a.shape)
+    return c[y1][:, x1] - c[y0][:, x1] - c[y1][:, x0] + c[y0][:, x0]
+def _sharp_as(a, b):
+    """True when the writing as a whole looks alike in both pictures, so one spot that differs says something. A lens far out of focus changes all of it: half of the small windows then fell to .947 or less, on a thick pen to .952.
+    A letter written again left .994 or more, .98 with .6 px more blur on top; other light left .967 (projects/study-call/review-shift-0101)."""
+    import numpy as np
+    A, B = _box(a * a, 8), _box(b * b, 8); m = (A > 4) & (B > 4) & (a + b > .2)
+    return bool(m.any() and np.median(_box(a * b, 8)[m] / np.sqrt(A[m] * B[m])) > .96)
+def _reshaped(wa, b, ok, close=False):
     """Ink of b (as _dark gives it) in a small window where both pictures hold ink and its shape differs: a letter written again on its old spot puts next to no ink on bare board. And the part of it where old ink went away too.
-    Over a bump, other light, a person or blur the two measures stay under .03 and .001; letters written again gave .19 and .04 or more (eval.md, "A letter written again during a small camera bump")."""
+    Over a bump, other light, a person or blur the two measures stay under .03 and .001; letters written again gave .19 and .04 or more (eval.md, "A letter written again during a small camera bump").
+    close: the pictures lie well on each other and are about as sharp, so a letter written again over nearly the same strokes counts too. Where nobody wrote, the smaller of the two measures stayed at .021 or less, a lens finding its focus included; such letters gave .041 or more (eval.md, "A digit written again on a maths board")."""
     import numpy as np
     def soft(a): p = np.pad(a, 1, mode="edge"); p = (p[:-2] + 2 * p[1:-1] + p[2:]) / 4; return (p[:, :-2] + 2 * p[:, 1:-1] + p[:, 2:]) / 4
-    def box(a, r=8):
-        c = np.pad(a.cumsum(0, dtype=np.float64).cumsum(1), ((1, 0), (1, 0))); (y0, y1), (x0, x1) = ((np.clip(np.arange(n) - r, 0, n), np.clip(np.arange(n) + r + 1, 0, n)) for n in a.shape)
-        return c[y1][:, x1] - c[y0][:, x1] - c[y1][:, x0] + c[y0][:, x0]
-    p, q = soft(wa * ok), soft(b * ok); A, B = box(p * p), box(q * q); more, less = np.maximum(q - 1.25 * p - .03, 0), np.maximum(p - 1.25 * q - .03, 0)   # more: ink that is only in b, so a wiped letter isn't one written again; less: ink that is only in a, so a letter somebody underlined or added to isn't one either
+    box = lambda a: _box(a, 8); p, q = soft(wa * ok), soft(b * ok); A, B = box(p * p), box(q * q); more, less = np.maximum(q - 1.25 * p - .03, 0), np.maximum(p - 1.25 * q - .03, 0)   # more: ink that is only in b, so a wiped letter isn't one written again; less: ink that is only in a, so a letter somebody underlined or added to isn't one either
     like = box(p * q) / np.sqrt(np.maximum(A * B, 1e-9)); far = lambda n: np.any([np.roll(p > .15, n * i, 0) for i in range(1, 15)], axis=0)
     # A letter written over one that wasn't wiped takes nothing away. It puts new ink between old ink above and old ink below, and there is half as much ink again.
     # A line under the letter or a comma at its foot isn't between; a lens that comes back into focus moves ink and adds little.
     onto = (like < .945) & (box(more * more * (far(1) & far(-1))) > .025 * B) & (box(q) > 1.5 * box(p))
-    wiped = (like < .9) & (box(more * more) > .05 * B) & (box(less * less) > .05 * A); ink = (A > 4) & (B > 4) & (more > .05)
+    lim, bar = (.93, .03) if close else (.9, .05); wiped = (like < lim) & (box(more * more) > bar * B) & (box(less * less) > bar * A); ink = (A > 4) & (B > 4) & (more > .05)
     return (wiped | onto) & ink, wiped & ink
 def ink_changes(a, b):
-    """Two pictures of one board -> where its writing differs, whatever the camera and the light did: [(x0, y0, x1, y1, new, gone)] in b's pixels, and how the lining up went, then the pixels where a letter was written over an old one, all ink of b, the first ones again where old ink went away too, and the ink of a and of b as it is compared; None when they can't be laid on each other."""
+    """Two pictures of one board -> where its writing differs, whatever the camera and the light did: [(x0, y0, x1, y1, new, gone)] in b's pixels, and how the lining up went, then the pixels where a letter was written over an old one, all ink of b, the first ones again where old ink went away too, the ink of a and of b as it is compared, and whether the two lie well on each other and are about as sharp; None when they can't be laid on each other."""
     import numpy as np
     a, b = _dark(a), _dark(b); f = _line_up(a, b)
     if not f: return None
     M, off, fit = f; wa, ok = _warp(a, M); ok = ~_wide(~ok, 6); ok[:16] = ok[-16:] = ok[:, :16] = ok[:, -16:] = False   # past the picture's rim nothing can be compared
-    over, wiped = _reshaped(wa, b, ok); new, gone = (b > .2) & ~_wide(wa > .09, 2) & ok | over, (wa > .2) & ~_wide(b > .09, 2) & ok
+    close = off < .3 and fit > .92 and _sharp_as(wa * ok, b * ok); over, wiped = _reshaped(wa, b, ok, close); new, gone = (b > .2) & ~_wide(wa > .09, 2) & ok | over, (wa > .2) & ~_wide(b > .09, 2) & ok
     C = 8; h, w = (v // C * C for v in a.shape); cell = lambda m: m[:h, :w].reshape(h // C, C, w // C, C).sum((1, 3)); n, g = cell(new), cell(gone); on = (n + g) >= 2; out = []; left = set(zip(*(map(int, v) for v in np.nonzero(on))))
     while left:
         st = [left.pop()]; grp = list(st)
@@ -428,7 +437,17 @@ def ink_changes(a, b):
             for p in [(y + i, x + j) for i in (-2, -1, 0, 1, 2) for j in (-2, -1, 0, 1, 2)]:
                 if p in left: left.remove(p); st.append(p); grp.append(p)
         ys, xs = zip(*grp); out.append((min(xs) * C, min(ys) * C, (max(xs) + 1) * C, (max(ys) + 1) * C, int(sum(n[p] for p in grp)), int(sum(g[p] for p in grp))))
-    return sorted(out, key=lambda q: -(q[4] + q[5])), off, fit, M, over, b > .2, wiped, (wa * ok, b * ok)
+    return sorted(out, key=lambda q: -(q[4] + q[5])), off, fit, M, over, b > .2, wiped, (wa * ok, b * ok), close
+def _shifted(f):
+    """The spot, 25 px square, where ink stands a little off its old place while the rest of the writing stayed: a letter wiped and written again over nearly the same strokes puts next to no ink on bare board and hardly changes shape. None when there is none.
+    f: what ink_changes gives. Where nobody wrote, ink that looks different moved 1.1 px at most, by a lens out of focus; letters written again that the other measures miss moved 1.6 px or more (eval.md, "A digit written again on a maths board")."""
+    import numpy as np
+    a, b = f[7]; dy, dx = np.gradient((a + b) / 2); d = b - a; r = 12
+    box = lambda m: _box(m, r)
+    A, B = box(a * a), box(b * b); xx, yy, xy, xt, yt = (box(m) for m in (dx * dx, dy * dy, dx * dy, dx * d, dy * d)); s = .05 * (xx + yy) + 1e-4; D = (xx + s) * (yy + s) - xy * xy
+    far = np.hypot((yy + s) * xt - xy * yt, (xx + s) * yt - xy * xt) / D   # how far the ink in the window moved, by least squares on the slopes of its strokes
+    far = np.where((A > 4) & (B > 4) & (A < 1.6 * B) & (B < 1.6 * A) & (a + b > .2) & (box(a * b) < .95 * np.sqrt(np.maximum(A * B, 1e-9))), far, 0); y, x = (int(v) for v in np.unravel_index(far.argmax(), far.shape))
+    return (max(0, x - r), max(0, y - r), x + r + 1, y + r + 1) if far[y, x] > 1.35 else None
 def _ringed(f, q, bare=False):
     """The box of the letter when a piece of new ink (one of ink_changes' boxes) is a closed loop drawn round a letter that still stands; None for anything else, like a 0 written over it. A 0 shares the letter's line, so it sticks out at most 2 px above or
     below the letter; a ring, even a tight one, stands 5 px clear on both sides (eval.md, "A letter written again during a small camera bump").
@@ -478,6 +497,7 @@ def new_ink(a, b, kept=None, rings=None):
     O = {q: l for q in f[0] if rings is not None and q[4] >= 20 and q[5] < 3 and (l := _ringed(f, q))}; R = [list(q[:4]) for q in f[0] if q[4] >= 3 and q not in O]
     if O: rings.extend((q[:4], l) for q, l in O.items())
     if kept is not None and f[4].any() and not f[6].any() and not any(q[5] >= 3 for q in f[0]): kept.append(True)
+    if not R and not O and f[8] and sum(q[5] for q in f[0]) <= 20 and (q := _shifted(f)): R = [list(q)]; f[4][q[1]:q[3], q[0]:q[2]] |= f[5][q[1]:q[3], q[0]:q[2]]   # nearly the same strokes again. More gone than that: a finger before the letter
     if not R: return None if any(q not in O and (not O or q[5] >= 20) for q in f[0]) else []   # only gone: wiped, or someone stands before it
     for q in R:   # a letter written over an old one: out to the whole letter, all ink that touches it, up to 32 px away. Other new ink (a line under the letter) doesn't pull the letter in
         x, y = max(0, q[0] - 32), max(0, q[1] - 32); on, ink = (m[y:q[3] + 32, x:q[2] + 32] for m in (f[4], f[5])); m = np.zeros_like(on); i = (slice(q[1] - y, q[3] - y), slice(q[0] - x, q[2] - x)); m[i] = on[i]
@@ -1053,6 +1073,19 @@ INK_RING = (" MEASURED by code, which laid this frame on the one where you asked
             " of a character. So it is nothing to mark red. All other ink is as it was, but what stands inside it they may have written over in the same go: then the new ink is the one that counts. If the character you asked"
             " about stands in the ring, they show you which one they mean. Read it afresh now, by its own strokes, without the ring. Plainly the right one: the question is settled, so say in one short line which character you read there"
             " and that it is right (\"I read a k there, and that's right.\"), always with its name, so they hear it if you read it wrong, and ask nothing. Plainly another one, or it can still be read two ways, as a bare upright stroke always can (an l or a 1): no yes and no mark, say in one short line that it is that one, and ask once more which character it is. If it stands outside, QUIET.")
+READ_OUT = (" Look at your last line. If it asked them to work something out (what they get, what a number or a sign comes to, what a line should have), their words are an answer to that and not what stands on the board:"
+            " no red on a line that is right, and no tick and no \"that's right\" for a line that still shows the wrong one; say whether what they said is right, and the rest of this paragraph doesn't hold."
+            " If it asked what stands at a place on the board, you couldn't read it there, so if these words answer it, they are the answer: they know what they wrote, and you were in doubt about the strokes."
+            " The rule about a value you heard that isn't in their work does not hold here. Where the number (or letter) you heard could be what stands there, it is what stands there, even if the strokes look"
+            " like the right one to you by now: never tell them that the line shows another one than they said, and no yes, no tick and no \"that's right\" for the one they didn't say. If what they said is wrong, it is a slip:"
+            " mark it red on that line now, and SAY names the number you heard (\"I heard forty-seven, and that's not quite it: ...\"), so they can say so if you misheard, with one hint and not the right number. If what they said is right, say yes to it."
+            " Seven and one don't sound alike, nor do most digits, so a seven said where you now see a one is a slip in their work and not a word you misheard: mark it, and don't ask for the number again."
+            " Only these sound alike: a number in -teen and one in -ty (sixteen, sixty), five and nine, and seven and eleven. If you heard one of such a pair and the other stands there, plain and right, you may have misheard:"
+            " no mark and no yes, say what you heard and ask for that number once more (\"I heard sixteen, so could you say that number once more, one digit at a time?\").")
+READ_TWICE = (" You had asked for that number once more because you might have misheard it. What they say now is what stands on that line, whatever the strokes look like to you, so don't ask for it again."
+              " If it is wrong, it is a slip: no yes and no tick, mark it red on that line now, and SAY names the number you heard (\"I heard forty-seven, and that's not quite it: ...\") with one hint and not the right number. If it is right, say yes and name it.")
+WORKS_OUT = re.compile(r"\b(?:do|does|would|should)\b[^.?]*\b(?:get|give|be)\b[^.?]*\?|\b(?:does|would|should)\b[^.?]*\bhave\b[^.?]*\?|\bwork (?:it|that|this) out\b[^.?]*\?|\b(?:last|next) step\b[^.?]*\?", re.I)   # OPEN_READ also finds these ("what number do you get when ..."): they ask for a thought, and what comes back isn't on the board
+SAY_AGAIN = re.compile(r"\bI heard\b[^?]*\b(?:once more|again|slowly|one digit at a time)\b[^?]*\?", re.I)   # the question READ_OUT has the tutor ask
 INK_RED = (" MEASURED by code, which laid this frame on the one you marked red, so the camera and the light are taken out of it: since that mark, they wrote"
            " right at it, at {at} (px in this frame){kept}. That is their answer to your mark, not the camera. Read that spot afresh now, by its strokes, and"
            " say one short line about that spot, no QUIET; a new slip in what else they wrote since gets its mark and its words in this look too. Plainly the right one now: say it is right now, and tick it. Plainly the wrong one"
@@ -2758,7 +2791,7 @@ class StudyBrain:
         A wrong letter written again while the camera got a small knock looked to the tutor like the knock alone (eval.md, "A letter written again during a small camera bump")."""
         was, self.looked_at = getattr(self, "looked_at", None), jpeg if jpeg is not None else getattr(self, "looked_at", None)
         line = recent[-1] if recent else ""
-        if not (WHICH_CHAR.search(line) or OPEN_READ.search(line)): self.asked_on = None; return ""
+        if not (WHICH_CHAR.search(line) or OPEN_READ.search(line) or SAY_AGAIN.search(line)): self.asked_on = None; return ""
         if not getattr(self, "asked_on", None) or self.asked_on[0] != line: self.asked_on = (line, was)   # asked on the look before this one
         if jpeg is None or self.asked_on[1] is None or why not in ("settled", "stuck"): return ""
         kept, rings = [], []; where = lambda at: " and ".join(f"x {a} to {c}, y {b} to {d}" for a, b, c, d in at)
@@ -2824,6 +2857,7 @@ class StudyBrain:
                      " means saying yes again: answer what they asked."))
         asked, red = self.since_asked(recent, jpeg, q["why"]), self.written_at_red(jpeg, q["why"])
         text += asked or red   # an open question about the letter comes first: its text says what to do with the same ink
+        if heard and getattr(self, "asked_on", None): text += READ_TWICE if SAY_AGAIN.search(recent[-1]) else "" if WORKS_OUT.search(recent[-1]) else READ_OUT   # since_asked just found the question still open
         if heard: text += HEARD_STEP
         if heard and ANSWER_ASK.search(heard): text += WANTS_ANSWER
         if tap: text += TAPPED

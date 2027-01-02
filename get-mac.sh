@@ -260,7 +260,7 @@ PL
 
 # What launchd runs. "login": start the VM. Without a word, every 2 minutes: start it again if it has stopped (a crash, or something killed it), as the loop does on Windows.
 # It leaves the VM alone after hive vm stop (vm-off), and looks twice, 20 seconds apart, so it never cuts into a restart by the install or hive web.
-# It also puts a notice on the Mac's screen when the Hive needs its owner.
+# It also repairs the page's way from the Mac into the VM, and puts a notice on the Mac's screen when the Hive needs its owner.
 keeper() {
   printf '#!/bin/sh\n# Starts the Hive VM at login, and again when it stops. Made by the Mac installer.\n'
   cat <<'K'
@@ -276,6 +276,54 @@ dead() {
 }
 # An empty answer is no VM at all (an install or uninstall under way), so that is left alone.
 down() { [ ! -e "$D/vm-off" ] || return 1; s=$("$L" list hive --format '{{.Status}}' 2>/dev/null); case "$s" in Stopped | Broken) ;; Running) dead ;; *) return 1 ;; esac; }
+# Run a script in the VM as root, its output in a file. seconds, file, script, its words.
+# A Mac has no timeout command. A VM that doesn't answer must not hold up the restart below.
+ask_vm() {
+  end=$(($(date +%s) + $1)); o=$2; shift 2
+  "$L" shell --workdir / hive sudo sh -c "$@" </dev/null > "$o" 2>/dev/null &
+  p=$!
+  while kill -0 "$p" 2>/dev/null; do [ "$(date +%s)" -lt "$end" ] || { pkill -P "$p"; kill "$p"; } 2>/dev/null; sleep 1; done
+  [ ! -f "$o" ] || { tr -d '\r' < "$o" > "$o.t"; mv "$o.t" "$o"; }
+}
+# After the Mac slept, Lima's forward of the Hive's port can be dead while the app in the VM is fine (4 of 9 pauses on a Mac runner), and it stays dead.
+# So when a Hive's page doesn't answer here but does in the VM: restart Lima's guest agent, which makes Lima forward again, then that Hive's app.
+# It never restarts the VM, which would cut off the agents' work. A try that didn't help is made again after half an hour, and after 3 tries once a day.
+shut() { q=""; for i in "$@"; do curl -s -o /dev/null -m 5 "http://127.0.0.1:$i/login" || q="$q $i"; done; [ -n "$q" ]; }
+open_soon() { j=0; while shut "$@"; do j=$((j + 1)); [ "$j" -lt "$tries" ] || return 1; sleep 2; done; }
+reach() {
+  P="$D/keep.ports"; R="$D/keep.reach"
+  [ "${s:-}" = Running ] || return 0
+  if [ -z "$(find "$P" -mmin -60 -size +0 2>/dev/null)" ]; then
+    ask_vm 30 "$P" 'cat /var/lib/hive/ports'
+    awk 'NF == 2 && $2 ~ /^[0-9]+$/ && $2 >= 8077 && $2 <= 8176 { print $2 }' "$P" > "$P.t"; mv "$P.t" "$P"
+  fi
+  # shellcheck disable=SC2046  # one word a port
+  shut $(cat "$P") || { rm -f "$R"; return 0; }
+  n=$(cat "$R" 2>/dev/null); case "$n" in "" | *[!0-9]*) n=0 ;; esac
+  m=30; [ "$n" -lt 3 ] || m=1440
+  [ -z "$(find "$R" -mmin -$m 2>/dev/null)" ] || return 0
+  # Right after a wake or a restart the page may only be late.
+  tries=10
+  # shellcheck disable=SC2086
+  ! open_soon $q || return 0
+  # shellcheck disable=SC2086
+  ask_vm 60 "$D/keep.asked" 'for i; do curl -s -o /dev/null -m 5 http://127.0.0.1:$i/login && echo $i; done' _ $q
+  w=$(grep -xE '[0-9]+' "$D/keep.asked" | tr '\n' ' '); rm -f "$D/keep.asked"
+  [ -n "$w" ] || return 0
+  echo $((n + 1)) > "$R"; how="restarting Lima's guest agent"
+  ask_vm 60 /dev/null 'systemctl restart lima-guestagent'
+  # shellcheck disable=SC2086
+  if ! open_soon $w; then
+    how="restarting the app"
+    # shellcheck disable=SC2086
+    ask_vm 60 /dev/null 'for i; do u=$(awk -v p=$i "\$2 == p { print \$1 }" /var/lib/hive/ports); [ -n "$u" ] && sudo -u "$u" XDG_RUNTIME_DIR=/run/user/$(id -u "$u") systemctl --user restart hive-dash; done' _ $w
+    tries=15
+    # shellcheck disable=SC2086
+    open_soon $w || how=""
+  fi
+  echo "$(date '+%Y-%m-%d %H:%M:%S') the page didn't answer on this Mac and did in the VM; ${how:+fixed by }${how:-not fixed}" >> "$D/keep.log"
+  [ -z "$how" ] || rm -f "$R"
+}
 # The Hive has no way to this screen, so this asks it every 15 minutes whether it needs its owner (starter.py desktop_notice touches ~/.hive/desktop-notice).
 # It reads no words from the Hive, only "due", shows the same fixed sentence, and at most one in 20 hours. With the desktop app open it stays quiet: that shows its own.
 # A dialog, because macOS drops a script's "display notification" without a word until someone allows it (seen on macOS 15). It doesn't take the keyboard.
@@ -284,11 +332,8 @@ notice() {
   [ "${s:-}" = Running ] && [ -z "$(find "$a" -mmin -15 2>/dev/null)" ] || return 0
   : > "$a"
   ! pgrep -x Hive >/dev/null 2>&1 || return 0
-  "$L" shell --workdir / hive sudo sh -c 's=/var/lib/hive-notice; find $s -mmin -1200 2>/dev/null | grep -q . && exit; for f in /home/*/.hive/desktop-notice; do test -f $f || continue; test -e $s && ! test $f -nt $s && continue; touch $s; echo due; exit; done' </dev/null > "$a" 2>/dev/null &
-  # A Mac has no timeout command. A VM that doesn't answer must not hold up the restart above.
-  p=$!; end=$(($(date +%s) + 30))
-  while kill -0 "$p" 2>/dev/null; do [ "$(date +%s)" -lt "$end" ] || { pkill -P "$p"; kill "$p"; } 2>/dev/null; sleep 1; done
-  tr -d '\r' < "$a" | grep -qx due || return 0
+  ask_vm 30 "$a" 's=/var/lib/hive-notice; find $s -mmin -1200 2>/dev/null | grep -q . && exit; for f in /home/*/.hive/desktop-notice; do test -f $f || continue; test -e $s && ! test $f -nt $s && continue; touch $s; echo due; exit; done'
+  grep -qx due "$a" || return 0
   # It stays up for 8 hours, so it runs on after this script.
   ( r=$(osascript -e 'display dialog "Your Hive needs you. Its agents may have stopped, often because the Claude sign-in ended." with title "Hive" buttons {"Later", "Open the Hive"} default button 2 giving up after 28800' 2>&1); c=$?
     echo "$(date '+%Y-%m-%d %H:%M:%S') notice on the screen, osascript $c: $r" >> "$D/keep.log"
@@ -297,7 +342,7 @@ notice() {
     for b in "$D"/bin/hive*; do exec "$b" open; done ) </dev/null >/dev/null 2>&1 &
 }
 # Tries are forgotten once it has stayed up for half an hour.
-down || { [ -z "$(find "$T" -mmin +30 2>/dev/null)" ] || rm -f "$T"; notice; exit 0; }
+down || { [ -z "$(find "$T" -mmin +30 2>/dev/null)" ] || rm -f "$T"; reach; notice; exit 0; }
 sleep 20
 down || exit 0
 n=$(cat "$T" 2>/dev/null); case "$n" in "" | *[!0-9]*) n=0 ;; esac

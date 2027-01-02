@@ -1,7 +1,7 @@
 // The older part of the board and the log (everything before the last day). Every page load used to fetch all of it again, 28 MB each, though
 // none of it changes. The Hive names it in parts of about 8 MB by their content (/api/old-parts, dash.py old_parts); a part once read is kept
 // on this device, so a load fetches only the parts it lacks and the piece after the last one. A part whose words were edited has a new name, so
-// a stale one is never used (short=1: posts older than three weeks come with only the start of their text, core/oldtext.js), and one that is no longer named is deleted. Sign-out and another sign-in delete them all (offline.js forget).
+// a stale one is never used (short=1: posts older than a week come with only the start of their text, core/oldtext.js), and one that is no longer named is deleted. Sign-out and another sign-in delete them all (offline.js forget).
 import { PARTS, whose, whoNow } from "./offline.js";
 
 const AT_ONCE = 3;

@@ -5225,7 +5225,7 @@ def tail_json(path, offset, last=0, upto=None, gz=False, step=1 << 20, line=None
     goes with gz=True); joined, the same bytes tail_lines gives. The whole board is 27 MB and every page load asks for all of
     it: built as one str, then its join, encoding and gzip, a request held ~5 copies at once, and concurrent loads left the
     dash at its 2 GB cap swapping and the machine out of memory (2026-11-15). Streamed, a request holds about one step.
-    line: what each line is sent as (short_line)."""
+    line: what each line is sent as (short_line, log_line); b"" leaves it out."""
     z = zlib.compressobj(5, zlib.DEFLATED, 31) if gz else None
     pack = (lambda b: z.compress(b)) if z else (lambda b: b)
     try:
@@ -5257,7 +5257,7 @@ def tail_json(path, offset, last=0, upto=None, gz=False, step=1 << 20, line=None
             try: blk.decode("utf-8")
             except UnicodeDecodeError: blk = blk.decode("utf-8", "replace").encode()
             lines = [ln for ln in blk.splitlines() if ln.strip() and _json_line(ln)]   # one torn line (a write cut off by a full disk, h4 2026-11-24) must not break the whole answer
-            if line: lines = [line(ln) for ln in lines]
+            if line: lines = [x for ln in lines if (x := line(ln))]
             if lines:
                 yield pack((b"" if first else b",") + b",".join(lines)); first = False
         yield pack(b"]}")
@@ -5279,7 +5279,7 @@ def _part_tag(f, a, b):
         h.update(blk); a += len(blk)
     return h.hexdigest()
 
-SHORT_DAYS = 21   # posts older than this go to the page with only the start of their text; core/oldtext.js reads the rest when it is needed
+SHORT_DAYS = 7   # posts older than this go to the page with only the start of their text; core/oldtext.js reads the rest when it is needed
 SHORT_RULE = b"short 2 "   # another number when short_text changes: a browser keeps a part by its tag
 SHORT_HEAD, SHORT_LINE = 300, 600   # its start, and the most of its last line
 SHORT_WHOLE = {"person", "box", "hives", "h0", "h1", "autobox", "dash"}   # the person's own words, and the few that rules read across all chats
@@ -5300,7 +5300,22 @@ def short_line(ln):
     p = json.loads(ln); t = short_text(p) if isinstance(p, dict) else None
     return ln if t is None else json.dumps({**p, "text": t, "cut": 1}, ensure_ascii=False).encode("utf-8", "replace")
 
-def _short_tag(tag): return hashlib.blake2b(SHORT_RULE + tag.encode(), digest_size=20).hexdigest()
+# What the log's old parts leave out: the page (web/js/core/store.js ingestLog and logRow) never reads it, and it was about 16 of the 34 MB each opening
+# went through. test_old_parts.py holds these names against store.js: an event or field the page starts to read has to come off here first.
+LOG_RULE = b"log 1 "   # another number when log_line changes
+LOG_SKIP = {"wake_resumed", "warm_boot", "warm_dropped", "floor", "floor_idle", "slow_pass", "tidy-clean"}
+LOG_DROP = ("slept", "slept_from", "boot", "pid", "proc", "was_dead", "cost", "shells", "bg")
+
+def log_line(ln):
+    p = json.loads(ln)
+    if not isinstance(p, dict): return ln
+    if p.get("event") in LOG_SKIP: return b""
+    for k in LOG_DROP: p.pop(k, None)
+    if p.get("event") == "paced": p.pop("why", None)
+    if isinstance(p.get("out"), str): p["out"] = p["out"].rsplit("/", 1)[-1]   # the page takes the file's name only
+    return json.dumps(p, ensure_ascii=False, separators=(",", ":")).encode("utf-8", "replace")
+
+def _short_tag(tag, rule=SHORT_RULE): return hashlib.blake2b(rule + tag.encode(), digest_size=20).hexdigest()
 
 def _part_old(f, a, b):
     """Whether the part's last post is older than SHORT_DAYS. False when it can't be read."""
@@ -5368,19 +5383,20 @@ def _part_edges(f, end):
         if b > a: out.append([a, b, None]); a = b
     return out
 
-def old_parts(path, upto, short=False):
+def old_parts(path, upto, short=False, log=False):
     """[[from, upto, tag], ...]: the whole 8 MB parts of an append-only file before byte `upto`. Each starts and ends at a line's start, at places
     that don't move as the file grows, so a browser that kept a part by its tag never asks for it again. The rest, from the last part's end, is
     read as ever (/api/board?from=). Every page load sent the whole board, 28 MB gzipped, until 2026-12-24. Read afresh each time (95 MB: about
     0.2 s, outside Python's lock); the packed copies of parts that are no longer in the file are deleted here.
-    short: a part of posts all older than SHORT_DAYS is named for its short form (old_part gives that one)."""
+    short: a part of posts all older than SHORT_DAYS is named for its short form (old_part gives that one). log: the file is the log, and every
+    part has a short form (log_line)."""
     names = {}
     try:
         with open(path, "rb") as f:
             out = _part_edges(f, f.seek(0, 2))
             for p in out:
                 p[2] = _part_tag(f, *p[:2]); names[p[2]] = 1
-                if (s := _short_tag(p[2])) and _part_old(f, *p[:2]):
+                if (s := _short_tag(p[2], LOG_RULE if log else SHORT_RULE)) and (log or _part_old(f, *p[:2])):
                     names[s] = 1   # a page opened before this was built still asks for the whole form: both packed copies stay
                     if short: p[2] = s
     except OSError: return []
@@ -5400,10 +5416,10 @@ def old_part(path, a, b, tag):
         except OSError: pass
         try:
             with open(path, "rb") as f:
-                is_ = _part_tag(f, a, b); short = tag == _short_tag(is_)
-                if is_ != tag and not short: return None
+                is_ = _part_tag(f, a, b); line = short_line if tag == _short_tag(is_) else log_line if tag == _short_tag(is_, LOG_RULE) else None
+                if is_ != tag and not line: return None
         except OSError: return None
-        body = b"".join(tail_json(path, a, upto=b, gz=True, line=short_line if short else None))
+        body = b"".join(tail_json(path, a, upto=b, gz=True, line=line))
         try:
             g.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
             t = g.with_suffix(".tmp"); fd = os.open(t, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
@@ -7928,13 +7944,14 @@ def live_warm(c, every=8):
 
 
 def kb_index_warm():
-    """Read it once at start so the first Knowledge visit finds it, stamped old so a search still looks again. Then the notes' history,
-    which took 5 to 12 s to read the first time (2026-12-24) and under one after that."""
+    """Read the Knowledge page's lists once at start so the first visit finds them, each stamped old so a visit still looks again and misses no new note.
+    The notes map goes first: it is what the page shows and reads in under a second, while the index took 8 s and the history 5 on a busy machine. Behind them
+    it kept a visitor 40 s after a restart waiting for 5 s, and one before it was read at start for 23 (2027-01-01)."""
+    try: kb_map(); kb_map_memo["t"] = 1
+    except Exception as e: print("kb_map", repr(e)[:300], flush=True)   # the other two are still read
     with kb_index_lock:
         kb_index_read(); kb_index_memo["t"] = 1
-    try: kb_history()
-    except OSError: pass
-    try: kb_map(); kb_map_memo["t"] = 1   # and the notes map: the first visit after a restart waited 23 s for it on a busy machine (2027-01-01). Stamped old too: the texts are kept, so that visit looks again fast and misses no new note
+    try: kb_history()   # 5 to 12 s the first time (2026-12-24), under one after that
     except OSError: pass
 
 
@@ -13583,7 +13600,7 @@ def serve(port):
                 v = machines_c.get(); self.send(json.dumps(v if self.route != "outside" or self.mode == "full" else MACHINES.limited(v)).encode(), J)
             elif u.path == "/api/old-parts":   # what of the board and the log a browser may keep (old_parts); it asks for the ones it lacks by ?part=<tag>
                 num = lambda k: int(v) if (v := (q.get(k) or [""])[0]).isdigit() else 0
-                self.send(json.dumps({"board": old_parts(BOARD, num("board"), q.get("short") == ["1"]), "log": old_parts(LOG, num("log"))}).encode(), J)
+                self.send(json.dumps({"board": old_parts(BOARD, num("board"), q.get("short") == ["1"]), "log": old_parts(LOG, num("log"), q.get("short") == ["1"], True)}).encode(), J)
             elif u.path in ("/api/old-text", "/api/old-words"):   # core/oldtext.js. old-text: the whole text of a chat's old posts, or of up to 200 by id: the page has only their start
                 ids = [i for i in (q.get("ids") or [""])[0].split(",") if re.fullmatch(r"[0-9a-f]{12}", i)][:200]; th = (q.get("thread") or [None])[0]
                 ws = [w[:200] for w in q.get("w") or [] if len(w.strip()) > 1][:40]   # old-words: words of a search: the ids of old posts with each in the text the page doesn't have

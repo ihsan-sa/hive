@@ -6,6 +6,9 @@ A release can ship several times a day. A Hive installs each one as soon as it's
 
 ## Smaller fixes, 2027-01-01
 
+- In a study call, when the tutor can't read a number and asks you what it says, it now goes by what you answer. Before, it could tell you the line shows another number and call it right, though what you wrote was wrong. Numbers that sound alike, such as sixteen and sixty, it asks for once more.
+- In a study call, when the tutor asks which digit you wrote and you write it again almost the same way right over the old one, it now notices. Before, it missed about one in seven of those in our test and said nothing, or marked a right digit wrong.
+- On the new page, the start page now says in a sentence or two how the last few days went. One press shows what got done and what went slowly or wrong, and each line opens the message it comes from. It's written once a day.
 - When you cancel a Claude sign-in, the page says so at once, and Sign in works again right away. Before, the old link could stay for over a second, and a Sign in pressed in that time could do nothing.
 - In a study call, the tutor now asks first when your 1 looks like a 7. Before, it could mark a right answer wrong at once. When you write a digit again after it asked and it says the line is right, it also says the number it read, so you can correct it. If you really wrote a 7 where a 1 belongs, it mostly asks once before it marks it.
 - The start page shows the lists from your last visit, with their age, while it reads what's new. The new lists also come in faster.

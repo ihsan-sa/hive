@@ -59,6 +59,12 @@ recover_forward() {
   recovered=
   if [ "$(as_hive 'systemctl --user is-active hive-dash' | tr -d '\r')" = active ]; then say "      the app is active in the VM but this Mac's port is dead"
   else say "      the app is not active in the VM and this Mac's port is dead"; fi
+  # The Hive's own keeper looks every 2 minutes and repairs this. Run its look now, so the report says whether it can.
+  if [ -x "$HOME/.hive/hive-keep" ]; then
+    rm -f "$HOME/.hive/keep.reach"; "$HOME/.hive/hive-keep" </dev/null >/dev/null 2>&1
+    say "      the keeper: $(grep "the page didn't answer" "$HOME/.hive/keep.log" 2>/dev/null | tail -n 1 | cut -c1-160)"
+    if answers_soon 10; then recovered="the Hive's own keeper"; return 0; fi
+  fi
   say "      starting Lima's guest agent (the fault may have stopped it), then restarting the app"
   vm sudo -n sh -c 'systemctl unmask lima-guestagent; systemctl start lima-guestagent' >/dev/null 2>&1
   # The agent start alone may bring the forward back: give it a short time before the app restart, so the report names the step that did it.

@@ -1,4 +1,4 @@
-// The words of old posts that the page doesn't hold. A load brings only the start of a post older than three weeks (dash.py short_text; the post
+// The words of old posts that the page doesn't hold. A load brings only the start of a post older than a week (dash.py short_text; the post
 // carries cut: 1), since nearly nobody reads them and they were half of what a load read. A conversation's are read when it is opened, single
 // posts when they are drawn elsewhere, and a search asks the Hive which old posts hold a word in the part left out.
 import { S, emit, jget } from "./store.js";

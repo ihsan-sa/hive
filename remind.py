@@ -810,7 +810,7 @@ def post_lost(o, run=subprocess.run):
     n, cmds = len(o["cmds"]), o["cmds"][:8]
     at = o["at"] + (f" on {o['day']}" if o.get("day") not in (None, f"{dt.date.today()}") else "")   # one that couldn't be posted for hours may come a day late
     head = (f"Something killed the process that tells you when a `heavy` job of yours ends, after {at}. It was watching {n} job{'s' * (n > 1)}:" if o.get("killed") else
-            f"The machine restarted just after {at}, which stopped {n} `heavy` job{'s' * (n > 1)} of yours, running or waiting in line:")
+            f"The machine restarted just after {at}, which stopped {n} job{'s' * (n > 1)} of yours, running or waiting in line:")
     text = (f"@{o['name']} {head}\n"
             + "\n".join("- `" + (c.replace("`", "'") or "(command not recorded)") + "`" for c in cmds) + (f"\n- and {n - 8} more" if n > 8 else "")
             + ("\n\nThe job itself may have died with it or may still be running, so look first." if o.get("killed") else "")
@@ -826,7 +826,78 @@ def end_noticed(j):
     return bool(j.get("cmd")) and bool(posted(0, f"heavy: `{j['cmd']}`\nfinished rc", j["thread"], j["name"], since=j["mtime"] - 5))
 
 
-def lost_jobs(d=None, store=None, boot=None, now=None, alive=job_alive, post=post_lost, booted=None, there=pid_alive, noticed=end_noticed):
+def own_units(run=subprocess.run, d=None):
+    """{unit: {"cmd", "env"}} of the systemd-run services now running and timers still to fire. None: not known, or the machine is shutting down
+    (its units are being stopped one by one then, so the list of the minute before is the true one)."""
+    d = d or Path(os.environ.get("XDG_RUNTIME_DIR") or f"/run/user/{os.getuid()}") / "systemd" / "transient"
+    def ctl(*a): return run(["systemctl", *a], capture_output=True, text=True, timeout=10).stdout
+    try:
+        names = sorted(f.name for k in ("service", "timer") for f in d.glob(f"*.{k}"))
+        if "stopping" in (ctl("is-system-running").strip(), ctl("--user", "is-system-running").strip()): return None
+        if not names: return {}
+        on = {}
+        for b in ctl("--user", "show", "-p", "Id,ActiveState,SubState", "--", *names).split("\n\n"):
+            p = dict(l.split("=", 1) for l in b.splitlines() if "=" in l); on[p.get("Id")] = (p.get("ActiveState"), p.get("SubState"))
+        if not any(n in on for n in names): return None
+    except (OSError, subprocess.SubprocessError): return None
+    out = {}
+    for n in names:
+        if on.get(n, ("",))[0] not in ("active", "activating", "reloading") or n.endswith(".timer") and on[n][1] == "elapsed": continue
+        try: text = (d / n).read_text(errors="replace") + ((d / (n[:-6] + ".service")).read_text(errors="replace") if n.endswith(".timer") else "")
+        except OSError: continue
+        env = {k: v for k, v in re.findall(r'^Environment="?(HIVE_NAME|HIVE_AGENT|HIVE_THREAD)=([^"\s]+)', text, re.M)}   # these three only: others may hold a key
+        cmd = " ".join(a or b for a, b in re.findall(r'"((?:[^"\\]|\\.)*)"|(\S+)', "".join(re.findall(r"^ExecStart=[:@!+-]*([^\s:@!+-].*)$", text, re.M)[:1])))
+        out[n] = {"cmd": re.sub(r"(?i)((?:token|key|secret|password)\w*[= ])[^\s$]+", r"\1...", cmd.replace("\n", " "))[:600], "env": env}
+    return out
+
+
+def unit_owner(name, u, items=(), last=None):
+    """(agent, thread) of a unit: what it was started with, its command's --name and --thread, an agent's code at the start of its name, the reminder
+    that waits on it, then a code in its command. The thread, when nothing says, is the one that agent posted in last. None: nobody can be told."""
+    env, cmd = u.get("env") or {}, u.get("cmd") or ""; stem = name.rsplit(".", 1)[0]
+    arg = lambda k: (re.search(rf"(?:^|\s)--{k}[ =](\S+)", cmd) or ["", ""])[1]
+    code = lambda t: (re.search(r"(?<![0-9A-Za-z])a[0-9a-f]{4}(?![0-9A-Za-z])", t) or [""])[0]
+    it = next((i for i in items if re.search(rf"(?<![\w-]){re.escape(stem)}(?![\w-])", f"{i.get('if') or ''} {i.get('text') or ''}")), {})
+    who = next((w for w in (env.get("HIVE_NAME"), env.get("HIVE_AGENT"), arg("name"), code(stem), it.get("to"), code(cmd)) if w and AGENT.match(w)), "")
+    thread = env.get("HIVE_THREAD") or arg("thread") or (it.get("thread") if it.get("to") == who else "") or (who and (last or last_thread)(who))
+    return (who, thread) if who and thread else None
+
+
+def last_thread(who):
+    """The thread `who` last posted in, from the board's last 20 MB."""
+    try:
+        with BOARD.open("rb") as f: f.seek(0, 2); f.seek(max(0, f.tell() - 20_000_000)); rows = f.read().splitlines()
+    except OSError: return ""
+    for r in reversed(rows):
+        if who.encode() not in r: continue
+        try: r = json.loads(r)
+        except ValueError: continue
+        if r.get("from") == who and r.get("thread"): return r["thread"]
+    return ""
+
+
+def lost_units(was, units, groups, at, day, items=None, last=None):
+    """Add the units of before the restart that aren't back to the notices in `groups`, one post an agent where it has one already."""
+    items = load(STATE / "reminders.json") if items is None else items
+    for n, u in sorted(was.items()):
+        if n in (units or {}) or n.endswith(".service") and n[:-8] + ".timer" in was: continue
+        own = unit_owner(n, u, items, last)
+        if not own: print(f"remind: the restart stopped {n}, and nothing says whose it is: {(u.get('cmd') or '')[:120]}", file=sys.stderr); continue
+        o = next((o for o in groups.values() if o["name"] == own[0]), None) or groups.setdefault(own, {"name": own[0], "thread": own[1], "at": at, "day": day, "killed": False, "cmds": [], "files": []})
+        o["cmds"].append(f"{n}: {(u.get('cmd') or '')[:140]}" + (" (a timer that had not fired yet)" if n.endswith(".timer") else ""))
+
+
+def merges_again(was, run=subprocess.run):
+    """Start the merges again that the restart cut off (projects/hive-meta/land_back.py); their units, which need no notice."""
+    f = LAND_PR.with_name("land_back.py")
+    if not f.exists(): return set()
+    try: r = run([sys.executable, "-I", str(f), "again", str(was["ts"]), *was["of"]], capture_output=True, text=True, timeout=120)
+    except (OSError, subprocess.SubprocessError) as e: print(f"remind: {f.name}: {e}", file=sys.stderr); return set()
+    if r.stderr.strip(): print(r.stderr.strip()[-600:], file=sys.stderr)
+    return {f"{n}.service" for n in r.stdout.split()}
+
+
+def lost_jobs(d=None, store=None, boot=None, now=None, alive=job_alive, post=post_lost, booted=None, there=pid_alive, noticed=end_noticed, units=None, again=None):
     """Tell agents about heavy jobs a machine restart killed. The wrapper that posts "finished rc N" dies with the job, so an agent that had
     ended its run on Waiting: was never woken: after the hard reset of 2026-12-20 19:32, six agents were waiting on jobs that were gone.
     Each tick keeps the list of wrappers seen alive; the first tick of a new boot posts once per agent and thread about those now gone. A
@@ -835,6 +906,9 @@ def lost_jobs(d=None, store=None, boot=None, now=None, alive=job_alive, post=pos
     Unless its tool call went with it and the agent's run goes on: the agent stopped the call, or it hit its time limit, and Claude Code said so
     in the run (most of the 42 notices of 12-24..12-27, each sent to an agent that knew). Such a job waits one tick ("run" in its owed row): the run still there
     then has been told, and one that ended in between gets the notice.
+    `units` (own_units): the background units agents started with systemd-run, which a restart wipes with their timers. Their owners are told in the
+    same post (hive-meta, 2027-01-01: 13 were running, 4 of them merges on their way, and nothing would have said they were gone).
+    `again` (merges_again) first starts the merges among them that can go on by themselves: nobody is woken for those.
     HIVE_HEAVY_LOST_NOTICE=0 turns it off."""
     if os.environ.get("HIVE_HEAVY_LOST_NOTICE") == "0": return []
     d, store, now = d or HEAVY_DIR, store or STATE / "livejobs.json", now or dt.datetime.now()
@@ -862,8 +936,11 @@ def lost_jobs(d=None, store=None, boot=None, now=None, alive=job_alive, post=pos
             run = j["run"] if killed and open_ and not there(*j["shell"]) and there(*j["run"]) else []
             o = groups.setdefault((j["name"], j["thread"], *run), {**({"run": run} if run else {}), "name": j["name"], "thread": j["thread"], "at": at, "day": day, "killed": killed, "cmds": [], "files": []})
             o["cmds"].append(j["cmd"]); o["files"].append(j["file"])
+        was = st.get("units") or {}   # its own boot and time: the first ticks after a restart may not get the list yet
+        if units is not None and was.get("boot") not in (None, boot):
+            t = dt.datetime.fromtimestamp(was["ts"]); back = again(was) if again else set(); lost_units({n: u for n, u in was["of"].items() if n not in back}, units, groups, f"{t:%H:%M}", f"{t:%Y-%m-%d}")
         owed = owed + list(groups.values())
-    st = {"boot": boot, "ts": now.timestamp(), "live": [[j["file"], j["start"]] for j in up], "incall": [j["file"] for j in up if j["shell"] and there(*j["shell"])], "owed": owed}
+    st = {"boot": boot, "units": {"boot": boot, "ts": now.timestamp(), "of": units} if units is not None else st.get("units") or {}, "ts": now.timestamp(), "live": [[j["file"], j["start"]] for j in up], "incall": [j["file"] for j in up if j["shell"] and there(*j["shell"])], "owed": owed}
     save(st, store)   # before any post: a tick that dies here retries what is owed and finds nothing twice
     for o in owed:
         if o.get("run") and not o.get("waited"): o["waited"] = True; continue
@@ -1091,7 +1168,7 @@ def main(argv):
         STATE.mkdir(parents=True, exist_ok=True); one = open(STATE / "tick.lock", "w")
         try: fcntl.flock(one, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except OSError: return 0   # no stamp: the one that runs leaves it
-        try: lost_jobs()
+        try: lost_jobs(units=own_units(), again=merges_again)
         except Exception as e: print(f"remind: lost_jobs: {e!r}", file=sys.stderr)   # never costs a reminder
         tick()
         stamp("starter" if os.environ.get("HIVE_REMIND_BY") == "starter" else "timer")   # after it: a tick that fails doesn't count
