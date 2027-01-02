@@ -2,6 +2,9 @@
 // Same rules as lang-es.js: exact English keys, and patterns for the lines built with a name, a time or a share of the week.
 // "Pausar", "Reanudar" and "nivel" are the words of lang-es-2.js's Settings › Work tiers.
 export default {
+  "Other work stops with it": "Otros trabajos se paran con él",
+  "These jobs are filed in it too. Tick any that should keep going.": "Estos trabajos también están guardados en él. Marca los que deban seguir.",
+  "These jobs are filed in it too.": "Estos trabajos también están guardados en él.",
   "Take it back and choose again": "Retirar la respuesta y elegir de nuevo",
   "finishing up": "terminando lo que hace",
   "Pause gently": "Pausar con calma",
@@ -50,5 +53,6 @@ export default {
     [/^It stops now at (\d+)% of the week's usage, and runs again once usage is back under\.$/, "Para ya en el $1% del uso de la semana, y vuelve a funcionar cuando el uso baja de ahí."],
     [/^It pauses gently at (\d+)% and stops now at (\d+)% of the week's usage, and runs again once usage is back under\.$/, "Se pausa con calma en el $1% y para ya en el $2% del uso de la semana, y vuelve a funcionar cuando el uso baja de ahí."],
     [/^(.+): stop point saved\.$/, "$1: punto de parada guardado."],
+    [/^Kept going: (.+)\.$/, "Siguen en marcha: $1."],
   ],
 };

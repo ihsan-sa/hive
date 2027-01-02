@@ -29,11 +29,16 @@ async function fetchPath(path, ctx) {
   ctx.update();
 }
 async function loadHome(ctx) { try { K.home = await jget("/api/kb/home"); } catch (e) { K.home = K.home || { failed: true }; } ctx.update(); }
+// "old": the server is still reading the notes and sent the list it had. Ask once more when it has had time to finish.
+function askAgain(ctx, old) {
+  if (old && !K.mapOld) setTimeout(() => { K.mapAt = 0; loadMap(ctx); }, 5000);
+  K.mapOld = !!old;
+}
 // The notes map: every note under ~/kb with its topic, size, age and links. The server keeps it a minute; so does this page.
 async function loadMap(ctx) {
   if (Date.now() - K.mapAt < 60000) return;
   K.mapAt = Date.now();
-  try { const m = await jget("/api/kb/map"); K.map = { ...m, notes: m.notes || [], by: new Map((m.notes || []).map(n => [n.path, n])) }; } catch (e) { K.mapAt = 0; K.map = K.map || { notes: [], sources: [], by: new Map(), failed: e.message }; }
+  try { const m = await jget("/api/kb/map"); K.map = { ...m, notes: m.notes || [], by: new Map((m.notes || []).map(n => [n.path, n])) }; askAgain(ctx, m.old); } catch (e) { K.mapAt = 0; K.map = K.map || { notes: [], sources: [], by: new Map(), failed: e.message }; }
   ctx.update();
 }
 // Recently opened, on this device only.

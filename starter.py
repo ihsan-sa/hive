@@ -4385,6 +4385,11 @@ def gotcha_note(posts):
     try: import gotchas; return gotchas.note(texts)
     except Exception: return ""
 
+def close_note(posts):
+    """The pages that still call open what a post of the person's in this start closes (closepages.py, K290); resumes too. Never holds up or fails a start."""
+    try: import closepages; return closepages.for_posts(posts)
+    except Exception: return ""
+
 def ink_said(posts, name=None, slept=None):
     """inksaid.said on the board, or None: a fault there must not cost the wake."""
     try: return inksaid.said(BOARD, posts, epoch, name, slept) if inksaid else None
@@ -5101,6 +5106,7 @@ def start(c, name, posts, login, resume=None, reaped=None, extra=(), moved=False
     # the gotchas are the person's facts: only where memory_note's provider rule lets them go, and a session given them holds them
     gn = gotcha_note(posts) if kind != "warden" and (not prov or prov[1].get("harness") == "codex") else ""
     prompt += gn
+    if kind != "warden" and (not prov or prov[1].get("harness") == "codex"): prompt += close_note(posts)   # our pages name the person's own matters: the gotchas' rule
     mem = memory_note(first, prov, name) if kind != "warden" else ""
     prompt += mem
     held = FACTS_HEAD in mem or "person-gotchas.md; hive post checks" in gn or (bool(resume) and holds_facts(slept or last_run(name)))  # this session now holds the person's facts: kept in the record (wake, inbox)
@@ -6525,12 +6531,18 @@ def pair_started(c, st, n, posts):
 
 STOP_MARK = "starter.stopped"   # not "stopped": that name is the dash's folder of stop notices (kill_run), so the mark could never be written (11-27 to 12-14)
 
+def up_id():
+    """This start of the system: the boot id, and when pid 1 began. On a Windows PC `wsl --terminate` stops and starts the Linux system under
+    the same kernel, so the boot id alone stays the same (the Windows keep loop does this when the PC loses the page)."""
+    return f"{boot_id()} {proc_start(1)}"
+
 def load_stamp():
-    """Whether the last starter was told to stop in this boot. Read once: a machine restart has another boot id, so its runs carry on."""
+    """Whether the last starter was told to stop since this system started. Read once: after a restart of the machine, or of a PC's Linux system, its runs carry on.
+    A bare boot id is from a starter before 2027-01-02."""
     f = STATE / STOP_MARK
     try: was = f.read_text(); f.unlink()
     except OSError: return False
-    return was == boot_id()
+    return was in (boot_id(), up_id())
 
 def nap(secs):
     """Sleep up to secs, but wake as soon as the board grows: a new post is seen in 0.05 s (E11c: a stat is cheap, and Send to start is under 0.4 s), not after a whole poll."""
@@ -6706,7 +6718,7 @@ def main():
         print("another starter runs in this home; waiting for it to end", flush=True); fcntl.flock(lock, fcntl.LOCK_EX)
     lock.write(str(os.getpid())); lock.flush()
     def stop_stamp(*_):  # told to stop (`systemctl stop`, the guide's Stop everything): runs found dead at the next start, in this boot, were stopped on purpose
-        try: (STATE / STOP_MARK).write_text(boot_id())
+        try: (STATE / STOP_MARK).write_text(up_id())
         except OSError: pass
         signal.signal(signal.SIGTERM, signal.SIG_DFL); os.kill(os.getpid(), signal.SIGTERM)
     by_hand = load_stamp()

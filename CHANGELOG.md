@@ -6,6 +6,8 @@ A release can ship several times a day. A Hive installs each one as soon as it's
 
 ## Smaller fixes, 2027-01-01
 
+- In a study call, when the tutor can't read a letter and you go over it once more, it now notices. If it still can't read it, it says so once and asks you to wipe it and write it again, or to say it. Before, it mostly said nothing. It can still miss a wrong letter, such as a small p with a closed head.
+- When a part page at Jameco, element14, Farnell, Newark or Arrow will not open, an agent now reads the same part at Digi-Key and says whose page it is. This needs the shop and pcb-flow modules and your own free Digi-Key key.
 - In a study call, when the tutor can't read a number and asks you what it says, it now goes by what you answer. Before, it could tell you the line shows another number and call it right, though what you wrote was wrong. Numbers that sound alike, such as sixteen and sixty, it asks for once more.
 - In a study call, when the tutor asks which digit you wrote and you write it again almost the same way right over the old one, it now notices. Before, it missed about one in seven of those in our test and said nothing, or marked a right digit wrong.
 - On the new page, the start page now says in a sentence or two how the last few days went. One press shows what got done and what went slowly or wrong, and each line opens the message it comes from. It's written once a day.

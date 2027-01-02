@@ -1429,7 +1429,7 @@ document.addEventListener("pointerdown", e => {
 }, true);
 const toggle = m => () => { CP.menu = CP.menu === m ? false : m; CP.ac = null; refresh(); };
 // A menu opens up from the box, or down when there's more room below: at home the box sits near the top and an up menu ran under the app bar (the person, 1108184885d2)
-const toggleRoom = m => (e, b) => { const r = (b || e.target.closest("button")).getBoundingClientRect(); CP.down = CP.down || {}; CP.down[m] = innerHeight - r.bottom > r.top; toggle(m)(); };
+const toggleRoom = m => (e, b) => { const r = (b || e.target.closest("button")).getBoundingClientRect(); CP.down = CP.down || {}; CP.down[m] = innerHeight - r.bottom > r.top; CP.room = Math.round(Math.max(innerHeight - r.bottom, r.top)) - 12; toggle(m)(); };
 const sideFor = (m, end) => (CP.down && CP.down[m] ? "bottom-" : "top-") + (end ? "end" : "start");
 const mono = agentMono;
 /** The avatar box: two letters and the status dot for an agent, a glyph for anything else. */
@@ -1653,7 +1653,7 @@ function addPop(th, d, update) {
   const once = offs.length > 1 && offs.every(w => w === offs[0]) ? offs[0] : null, sub = w => (w === once ? null : w);
   return h("div", { class: "pop cp-addpop", "data-key": "add" },
     h("button", { type: "button", class: "btn cp-attach", "data-kind": "icon", "data-size": "s", "aria-label": "Attach", title: "Attach files, a voice memo or a secret", "aria-haspopup": "menu", "aria-expanded": String(open), onclick: toggleRoom("add") }, icon("plus")),
-    open ? h("div", { class: "menu cp-addmenu", role: "menu", "aria-label": "Add to the message", "data-side": sideFor("add"), "data-key": "am" },
+    open ? h("div", { class: "menu cp-addmenu", role: "menu", "aria-label": "Add to the message", style: CP.room ? `--room:${CP.room}px` : null, "data-side": sideFor("add"), "data-key": "am" },
       menuItem("Files from this device", "Or paste or drop them in the box", then(cp => cp.querySelector(".cp-pick").click()), { ic: "file", key: "files" }),
       menuItem("Dictate", dict ? "Your words go in the box to edit" : sub(why(false)), then(() => recStart(th, "text")), { ic: "mic", key: "dictate", off: !dict }),
       menuItem("Voice memo", voice ? "Transcribed on this computer" : sub(why(S.app && S.app.voice)), then(() => recStart(th, "memo")), { ic: "mic", key: "voice", off: !voice }),

@@ -404,6 +404,37 @@ def state_text(d, t, now=None):
     return f"held: {why}"
 
 
+def also_stops(d, fids):
+    """What else switched-off focuses stop: [{"project", "thread", "open"}], each another project's ladder with open rungs whose thread is filed in one and has no
+    tier of its own. Not the focus's own (same name, or its main thread). On 2026-12-28 two went quiet unseen: the income work with fund-rsi, the site wording
+    with home-fab (hive-meta R138d)."""
+    try:
+        focus, st = foci()
+        off = {f["id"]: f.get("thread") for f in (focus.find(st, x) for x in fids) if f} if focus else {}
+        if not off: return []
+        import goals
+        out = []
+        for g in sorted(goals.PROJECTS.glob("*/goals.md")):
+            if g.parent.name in off or g.parent.name.startswith("_"): continue
+            try: txt = goals.plan_text(g)
+            except OSError: continue
+            for lad in [goals.ladder(txt, live=False)] + goals.ladders(txt, live=False):
+                th = lad and lad["thread"]; n = sum(r["state"] != "x" for r in lad["rungs"]) if th else 0
+                fid = focus.focus_of(st, th) if n and th not in off.values() else None
+                if fid not in off: continue
+                if "its focus" not in tier_of(d, th, fid, why=True)[1]: continue   # placed by itself: it follows that, not the focus
+                out.append({"project": g.parent.name, "thread": th, "open": n})
+        return out
+    except Exception as e:   # the switch itself is made already: a goals file that can't be read never turns it into an error
+        print(f"hive tier: couldn't tell what else stops with it ({type(e).__name__})", file=sys.stderr); return []
+
+
+def switched_off(d, tid):
+    """Whether a tier is Off or paused by someone; a tier past its stop point is only waiting for the week."""
+    why = held(d, tid) or ""
+    return why == OFF or why.startswith("paused")
+
+
 def stop_text(t):
     s = "runs to the logins' own stop lines" if t.get("stop") is None else f"stop point {t['stop']:g}% of the week"
     lv = ([f"gentle pause at {t['pause_at']:g}%"] if t.get("pause_at") is not None else []) + ([f"hard stop at {t['stop_at']:g}%"] if t.get("stop_at") is not None else [])
@@ -471,6 +502,19 @@ def cmd_set(a, d):
     print(f"{k.replace(':', ' ', 1)}: now in tier {t['id']} {t['name']} (was {was or 'not placed / default'}); it is {state_text(d, t)}")
     if k.startswith("job:") and not (UNITS / f"{k[4:]}.service.d" / DROPIN).exists():
         print("  (the job isn't gated yet: run `hive tier install` to put the gate in front of it)")
+    return k, t["id"]
+
+
+def say_also(d, a, done):
+    """After a focus goes into a tier that is off or paused, or its tier is paused: the other projects that stop with it. The dash reads these lines
+    (work_tier_change). A pause of everything, or of the default tier, stops work in every focus: no list then."""
+    if a.cmd == "set": fids = [done[0][6:]] if done[0].startswith("focus:") and switched_off(d, done[1]) else []
+    else:
+        ids = {str(t["id"]) for t in (tier(d, x) for x in a.tiers) if t}
+        fids = [] if {"all", str(d["default"])} & (ids | set(a.tiers)) else [k[6:] for k, v in d["place"].items() if k.startswith("focus:") and str(v) in ids]
+    also = also_stops(d, fids) if fids else []
+    for x in also: print(f"  Stops with it: {x['project']} (thread {x['thread']}, {x['open']} open step{'s' * (x['open'] != 1)})")
+    if also: print("  Whether one of them goes on is the person's choice: ask, then hive tier set thread:THREAD N --post THEIR_POST")
 
 
 def cmd_unset(a, d):
@@ -800,9 +844,10 @@ def main(argv=None):
     a = ap.parse_args(argv)
     with locked():
       d = load()
-      {"list": cmd_list, None: cmd_list, "set": cmd_set, "unset": cmd_unset, "stop": cmd_stop, "pause": cmd_pause, "resume": cmd_resume, "levels": cmd_levels,
+      done = {"list": cmd_list, None: cmd_list, "set": cmd_set, "unset": cmd_unset, "stop": cmd_stop, "pause": cmd_pause, "resume": cmd_resume, "levels": cmd_levels,
      "new": cmd_new, "rename": cmd_rename, "drop": cmd_drop, "default": cmd_default, "jobs": cmd_jobs, "why": cmd_why,
      "install": cmd_install}[a.cmd](a if a.cmd else argparse.Namespace(json=False), d)
+    if a.cmd == "pause" or a.cmd == "set" and done: say_also(d, a, done)   # reads every goals.md: after the lock
 
 
 if __name__ == "__main__":

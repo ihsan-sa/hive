@@ -8,6 +8,7 @@
 // it stops, the drawings are laid out again at the new size (viewport-sized, so memory stays flat at any zoom).
 import { h, s, tr } from "../core/dom.js";
 import { S, viewOnly } from "../core/store.js";
+import { dayName } from "../core/format.js";
 import { icon } from "../ui/icons.js";
 import { noteBox, draftOf, placeBox, touch } from "./notebox.js";
 import { noteList, stateOf, paintTool, follow, titleOf, pinned, stillPicked } from "./notelist.js";
@@ -54,7 +55,8 @@ function kicad(F) {
   const { it, st, root, signal, ver } = F, isPcb = /\.kicad_pcb$/i.test(it.name), go = F.go;
   Object.assign(st, { pcb: null, sch: null, pcbPath: isPcb ? F.place.path : null, schPath: isPcb ? null : F.place.path, marks: parseMarks(it.mark) });
   // One version's board or schematic: { data, ver }. The other file of the two is known once the first is in.
-  const load = (kind, rev = st.rev, last = false) => { const at = F.place.path; return F.load(kind, { path: kind === "pcb" ? st.pcbPath : st.schPath }, rev, last).then(r => { if (at === F.place.path) { if (r.data.sch) st.schPath = r.data.sch; if (r.data.pcb) st.pcbPath = r.data.pcb; } return r; }); };
+  // own: the schematic beside the board, where the newest one is in another copy of the design (designlist.py _stand). A comparison takes it too: its revisions are this copy's.
+  const load = (kind, rev = st.rev, last = false, own = st.own) => { const at = F.place.path; return F.load(kind, { path: kind === "pcb" ? st.pcbPath : st.schPath, ...(own && !rev && kind === "sch" ? { own: 1 } : {}) }, rev, last).then(r => { if (at === F.place.path) { if (r.data.sch) st.schPath = r.data.sch; if (r.data.pcb) st.pcbPath = r.data.pcb; } return r; }); };
   const loadPcb = async last => { const r = await load("pcb", st.rev, last === true); st.pcb = r.data; return r; }, loadSch = async () => { const r = await load("sch"); st.sch = r.data; return r; };
   // Whether the drawing from before the last save will do at first. A link to a part waits for the newest, where that part may be new.
   const lastDoes = () => !st.rev && !st.marks && !S.app.guest && !/^\/?files\//.test(st.pcbPath);
@@ -65,7 +67,7 @@ function kicad(F) {
     panes: {
       board: async was => { const r = await loadPcb(!was && lastDoes());
         return { ...boardPane(r.data, st, { it, path: st.pcbPath, root, go }), ver: r.ver, load: loadPcb }; },
-      sch: async () => { const r = await loadSch(); return { ...schPane(r.data, st, { it, path: st.schPath, root, go }), ver: r.ver, load: loadSch }; },
+      sch: async () => { const r = await loadSch(); return { ...schPane(r.data, st, { it, path: st.schPath, root, go, other: () => { st.own = !st.own; F.redo("sch"); } }), ver: r.ver, load: loadSch }; },
       bom: async was => {
         const [r, stock] = await Promise.all([st.pcbPath ? loadPcb() : loadSch(), st.rev ? null : stockOf(st.pcbPath || st.schPath, F.place.ref, signal)]), doc = notesDoc(st), had = was && was.ticks;
         return { ...bomPane(r.data, st, { go, stock, name: it.name, toast: F.toast, was: was && was.kept ? was.kept() : {}, ticks: had && had.doc === doc ? had : tickStore(doc, F.toast) }), ver: r.ver };
@@ -77,10 +79,10 @@ function kicad(F) {
     wait: { board: "Opening in KiCad…", sch: "Opening in KiCad…", bom: "Opening in KiCad…", checks: "Running KiCad's checks…", "3d": "Building the board in 3D…", gerbers: "Reading the Gerbers…" },
     changed: { board: ["board", "3d", "bom", "gerbers"], schematic: ["sch", "bom"] },
     compare: { tabs: ["board", "sch"], make: o => compareView({ canvas, keep, svg: (sha, f) => `${API}svg?key=${encodeURIComponent(sha)}&f=${encodeURIComponent(f)}`, tint: id => COL[id] || "#9AA", bg: BOARD_BG, paper: PAPER,
-      load: async (k, rev) => (await load(k === "board" ? "pcb" : "sch", rev)).data, ...o }) },
+      load: async (k, rev) => (await load(k === "board" ? "pcb" : "sch", rev, false, true)).data, ...o }) },
     doc: () => notesDoc(st),
     asks: tab => tab === "gerbers" && st.pcbPath && !st.rev ? { fab: st.pcbPath } : {}, heard: s => st.panes.gerbers?.heard?.(s),   // the poll also says when the files beside the board are plotted again
-    moved(place) { const pcb = /\.kicad_pcb$/i.test(place.path); st.pcbPath = pcb ? place.path : null; st.schPath = pcb ? null : place.path; },
+    moved(place) { const pcb = /\.kicad_pcb$/i.test(place.path); st.pcbPath = pcb ? place.path : null; st.schPath = pcb ? null : place.path; st.own = false; },
   };
 }
 
@@ -601,7 +603,7 @@ function boardPane(P, st, { it, path, root, go }) {   // P: the version shown; s
 }
 
 // ---------- Schematic ----------
-function schPane(S, st, { it, path, root, go }) {   // S: the version shown; set() puts another one in its place. One canvas for every sheet
+function schPane(S, st, { it, path, root, go, other }) {   // S: the version shown; set() puts another one in its place. One canvas for every sheet
   let cur = 0, net = "", netAt = null, N = null, G, turn = 0;
   const side = h("nav", { class: "cad-sheets", "aria-label": "Sheets" });
   const wrap = h("div", { class: "cad-split" }, side); let calm = false;   // calm: as in boardPane
@@ -612,6 +614,10 @@ function schPane(S, st, { it, path, root, go }) {   // S: the version shown; set
   const paper = (X, sh) => { if (!sh.file) return { el: h("div", { class: "cad-l cad-paper" }), srcs: [], mask: false };
     const src = `${API}svg?key=${encodeURIComponent(X.sha)}&f=${encodeURIComponent(sh.file)}`; return { el: h("div", { class: "cad-l cad-paper", style: `background-image:url("${src}")` }), src, mask: false }; };
   const lost = h("p", { class: "cad-lost", role: "status", hidden: "" }), told = () => { const why = here().file ? "" : here().why || "This sheet can't be shown."; lost.hidden = !why; lost.textContent = why && tr(why); };   // over the empty paper of a sheet that couldn't be drawn
+  // Over a schematic that is newer than the board, or the board's own when that was asked for: which of the two this is, and the way to the other.
+  const age = h("p", { class: "cad-newer", role: "status", hidden: "" }); keep(age);
+  const dated = () => { const n = S.design && S.design.sheet; age.hidden = !n; if (!n) return; const d = t => dayName(t * 1000), b = h("button", { type: "button", class: "btn", "data-size": "s" }, tr(st.own ? "Show the newest" : "Show the board's own")); b.addEventListener("click", other);
+    age.replaceChildren(h("span", null, tr(st.own ? `The board's own schematic, from ${d(n.was)}. A newer one was saved ${d(n.t)}.` : `This schematic was saved ${d(n.t)}. The board's own is from ${d(n.was)}.`)), b); };
   let sheetBtns = [];
   const rowsS = () => {
     side.hidden = S.sheets.length < 2;
@@ -672,7 +678,7 @@ function schPane(S, st, { it, path, root, go }) {   // S: the version shown; set
     onBox: (b, note) => { if (note) return N.ask(mid(b), regionName(b), b); boxing(false); region(b); },
     onRedraw: () => { for (const e of gNet.querySelectorAll("[data-px]")) e.setAttribute("r", c.px(+e.dataset.px)); N && N.redraw(); },
   });
-  c.ov.append(gNet, gHov, gSel, gBox); keep(card.node); c.el.append(lost, card.node); wrap.append(c.el); told();
+  c.ov.append(gNet, gHov, gSel, gBox); keep(card.node); c.el.append(lost, age, card.node); wrap.append(c.el); told(); dated();
   c.hitName = pt => {   // what a comment here is about: the part, else the net of the wire, label or power symbol
     const r = hit(pt), y = r && r.sym != null ? here().syms[r.sym] : null; if (!r || r.sheet != null) return ""; if (y && !y.power) return y.ref;
     const p = y ? y.pins[0] : null, n = y ? p && (nameOf(p[6]) || p[7]) : nameOf(r.g); return n ? "net " + n : "";
@@ -686,13 +692,13 @@ function schPane(S, st, { it, path, root, go }) {   // S: the version shown; set
   }
   // Another version of this schematic, as in boardPane: the same sheet at the same place, with what is selected and the open comment kept.
   async function set(S2) {
-    const my = ++turn; if (S2.sha === S.sha) { S = S2; return; }
+    const my = ++turn; if (S2.sha === S.sha) { S = S2; return dated(); }
     const same = () => S2.sheets.findIndex(x => (x.path || "") === (here().path || ""));
     let i, L;
     do { if (L) L.el.remove(); i = same(); L = paper(S2, S2.sheets[Math.max(i, 0)]); await c.ready([L]); } while (my === turn && same() !== i);   // another sheet opened while it loaded
     if (my !== turn) { L.el.remove(); return; }
     const y = here().syms[sel.sym], box = sel.box, name = net, at = netAt, shown = card.open, top = card.node.scrollTop, gone = i < 0 ? shName(here()) : "";
-    S = S2; cur = Math.max(i, 0); layers = [L]; hovKey = ""; gHov.replaceChildren(); index(); rowsS(); told(); find.again(); c.swap(here().box, layers, i >= 0); N.again(); calm = true;
+    S = S2; cur = Math.max(i, 0); layers = [L]; hovKey = ""; gHov.replaceChildren(); index(); rowsS(); told(); dated(); find.again(); c.swap(here().box, layers, i >= 0); N.again(); calm = true;
     if (gone) { calm = false; clear(); c.hud.textContent = tr(`Sheet ${gone} isn't in this revision`); return; }
     if (y) { const k = nearest(here().syms, y); if (k >= 0) pickSym(k, shown); else { clear(); c.hud.textContent = tr(`${y.ref} isn't in this revision`); } }
     else if (box) { if (box[0] !== box[2]) region(box, shown); }
@@ -943,7 +949,7 @@ async function checksPane(st, { signal, go }) {
   if (st.pcbPath) runs.push(["Board (DRC)", "board", st.pcbPath]);
   if (st.schPath) runs.push(["Schematic (ERC)", "sch", st.schPath]);
   const out = h("div", { class: "cad-sheet" });
-  const results = await Promise.all(runs.map(([, , p]) => getJ(API + "checks?" + new URLSearchParams({ path: p, ...(st.ref ? { ref: st.ref } : {}), ...(rev ? { rev } : {}) }), signal).catch(e => ({ error: String(e.message || e) }))));
+  const results = await Promise.all(runs.map(([, , p]) => getJ(API + "checks?" + new URLSearchParams({ path: p, ...(st.own ? { own: 1 } : {}), ...(st.ref ? { ref: st.ref } : {}), ...(rev ? { rev } : {}) }), signal).catch(e => ({ error: String(e.message || e) }))));
   runs.forEach(([label, tab], i) => {
     const r = results[i];
     out.append(h("h4", null, label, " ", h("span", { class: "meta" }, r.error ? "" : r.items.length ? `${r.errors} error${r.errors === 1 ? "" : "s"}, ${r.warnings} warning${r.warnings === 1 ? "" : "s"}` : "clean")));
