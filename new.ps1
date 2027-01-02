@@ -376,9 +376,10 @@ ln -sf /dev/null /etc/systemd/system/wsl-pro.service
   # starter has touched ~/.hive/desktop-notice (starter.py desktop_notice). It reads no words from the Hive, only that exit code,
   # shows the same fixed sentence, and at most one in 20 hours. With the desktop app open it stays quiet: the app shows its own.
   # And it looks every minute whether each Hive's page still answers on this PC. When WSL's port relay (wslrelay.exe) dies, WSL never
-  # starts it again: the page stayed dead while the app inside was fine (GitHub's Windows, 2027-01-02). Only a restart of the Linux system
-  # brings the relay back. That cuts off running agents, and the Hive picks them up again. So it restarts only after two misses in a row, only when
-  # the page does answer inside, and only for a page that has answered here since the last such restart: a PC where it never can is left alone.
+  # starts it again: the page stayed dead while the app inside was fine, and restarting only this Linux system didn't help (GitHub's Windows,
+  # 2027-01-02). All of WSL has to stop. That cuts off running agents, and the Hive picks them up again. So it does it only after two misses in
+  # a row, only when the page does answer inside, and only for a page that has answered here since the last time: a PC where it never can is
+  # left alone. With another Linux system running (Docker Desktop is one) it stops nothing, since that work isn't ours: it tells the owner.
   # No quotes of either kind in $due: Windows PowerShell drops them on the way to wsl.exe.
   $due = 's=/var/lib/hive-notice; find $s -mmin -1200 2>/dev/null | grep -q . && exit 1; for f in /home/*/.hive/desktop-notice; do test -f $f || continue; test -e $s && ! test $f -nt $s && continue; touch $s; exit 10; done; exit 1'
   $keepBody = @(
@@ -386,13 +387,13 @@ ln -sf /dev/null /etc/systemd/system/wsl-pro.service
     "`$first = `$false; `$one = New-Object Threading.Mutex(`$true, 'Local\HiveKeep', [ref]`$first)",
     "if (-not `$first) { $stay; exit }",
     "`$ErrorActionPreference = 'Continue'; `$env:WSL_UTF8 = '1'",
-    "function Show-Notice {",
+    "function Show-Notice(`$head = 'Your Hive needs you', `$body = 'Its agents may have stopped, often because the Claude sign-in ended. Click the Hive icon on your Desktop.') {",
     "  try {",
     "    `$null = [Windows.UI.Notifications.ToastNotificationManager, Windows.UI.Notifications, ContentType = WindowsRuntime]",
     "    `$x = [Windows.UI.Notifications.ToastNotificationManager]::GetTemplateContent([Windows.UI.Notifications.ToastTemplateType]::ToastText02)",
     "    `$w = `$x.GetElementsByTagName('text')",
-    "    `$null = `$w.Item(0).AppendChild(`$x.CreateTextNode('Your Hive needs you'))",
-    "    `$null = `$w.Item(1).AppendChild(`$x.CreateTextNode('Its agents may have stopped, often because the Claude sign-in ended. Click the Hive icon on your Desktop.'))",
+    "    `$null = `$w.Item(0).AppendChild(`$x.CreateTextNode(`$head))",
+    "    `$null = `$w.Item(1).AppendChild(`$x.CreateTextNode(`$body))",
     "    `$app = '{1AC14E77-02E7-4E5D-B744-2EB1AE5198B7}\WindowsPowerShell\v1.0\powershell.exe'",
     "    [Windows.UI.Notifications.ToastNotificationManager]::CreateToastNotifier(`$app).Show([Windows.UI.Notifications.ToastNotification]::new(`$x))",
     "  } catch { }",
@@ -408,8 +409,12 @@ ln -sf /dev/null /etc/systemd/system/wsl-pro.service
     "    if (`$miss -ge 2) {",
     "      foreach (`$p in `$dead) { wsl.exe -d $distro -u root --exec curl -s -m 5 -o /dev/null http://127.0.0.1:`$p/login; if (`$LASTEXITCODE -eq 0) { `$again = `$true } }",
     "      if (`$again) {",
-    "        try { Add-Content -LiteralPath (`$PSCommandPath + '.log') ((Get-Date -Format s) + ' the page did not answer on this PC and did inside, so the Linux system was restarted') } catch { }",
-    "        `$seen = @{}; wsl.exe -d $distro -u root --exec sync; wsl.exe --terminate $distro | Out-Null; break",
+    "        `$seen = @{}; `$miss = 0",
+    "        `$others = @(wsl.exe -l --running -q | ForEach-Object { (`$_ -replace [char]0, '').Trim() } | Where-Object { `$_ -and `$_ -ne '$distro' })",
+    "        `$did = if (`$others) { 'another Linux system is running, so nothing was restarted' } else { 'WSL was restarted' }",
+    "        try { Add-Content -LiteralPath (`$PSCommandPath + '.log') ((Get-Date -Format s) + ' the page did not answer on this PC and did inside: ' + `$did) } catch { }",
+    "        if (`$others) { `$again = `$false; Show-Notice 'Your Hive page lost its link to this PC' 'Your agents still run. Restart the PC to open the page again.' }",
+    "        else { wsl.exe -d $distro -u root --exec sync; wsl.exe --shutdown | Out-Null; break }",
     "      }",
     "    }",
     "    if (`$n % 15 -or (Get-Process -Name Hive -ErrorAction SilentlyContinue)) { continue }",

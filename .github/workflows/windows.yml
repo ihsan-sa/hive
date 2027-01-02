@@ -3,9 +3,17 @@ on: { push: { branches: [test-win-page] } }
 permissions: { contents: read }
 jobs:
   page:
-    strategy: { fail-fast: false, matrix: { fault: [relay], line: [new], n: [1] } }
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { fault: relay, line: new, other: 'no', n: 1 }
+          - { fault: relay, line: new, other: 'no', n: 2 }
+          - { fault: relay, line: new, other: 'no', n: 3 }
+          - { fault: relay, line: new, other: 'yes', n: 1 }
+          - { fault: pause, line: new, other: 'no', n: 1 }
     runs-on: windows-2025
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
-      - { name: page, timeout-minutes: 27, shell: powershell, run: './page-test.ps1 -Fault ${{ matrix.fault }} -Line ${{ matrix.line }}' }
+      - { name: page, timeout-minutes: 27, shell: powershell, run: './page-test.ps1 -Fault ${{ matrix.fault }} -Line ${{ matrix.line }} -Other ${{ matrix.other }}' }
