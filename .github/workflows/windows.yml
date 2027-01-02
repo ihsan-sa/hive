@@ -1,15 +1,16 @@
-name: windows keep test
+name: windows page test
 on: { push: { branches: [test-win-fix] } }
 permissions: { contents: read }
 jobs:
-  keep:
+  page:
     strategy:
       fail-fast: false
-      matrix: { copy: [1, 2, 3, 4] }
-    name: release test ${{ matrix.copy }}
+      matrix:
+        include:
+          - { fault: relay, line: live, other: 'no', over: 'yes', n: 1 }
+          - { fault: relay, line: live, other: 'no', over: 'yes', n: 2 }
     runs-on: windows-2025
-    timeout-minutes: 20
-    env: { BLOCK: 'on' }
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
-      - { name: run, shell: powershell, timeout-minutes: 16, run: './win-test.ps1' }
+      - { name: page, timeout-minutes: 27, shell: powershell, run: './page-test.ps1 -Fault ${{ matrix.fault }} -Line ${{ matrix.line }} -Other ${{ matrix.other }} -Over ${{ matrix.over }}' }
