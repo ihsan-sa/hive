@@ -1288,6 +1288,18 @@ def rooms(folder, posted=False):
     return b + a if inside else a + b
 
 
+BY_DAY = re.compile(r"\d{4}([-_.]?)\d\d\1\d\d", re.A)     # a folder in the one for the factory, named by the day its files were made: fab/2026-12-30
+
+
+def days(rooms_, inner):
+    """rooms_ with the folders by day in them after it, the newest day first, so a set in a plain folder is still the one given. inner(folder): the folders there."""
+    out = []
+    for d, open_ in rooms_:
+        if re.search(r"(^|/)(fab|gerbers?|production|manufacturing|outputs?)$", d, re.I):
+            for n in sorted((n for n in inner(d) if BY_DAY.fullmatch(n)), key=lambda n: re.sub(r"\D", "", n), reverse=True)[:12]: out += [(d + "/" + n + r, open_) for r in ("/gerbers", "/gerber", "")]
+    return rooms_ + out
+
+
 # What goes to a factory with the Gerbers, by its name: where the parts go, and what they are.
 PLACING = re.compile(r"(?<![a-z])(pos|positions?|cpl|pnp|pick|placements?|centroids?|xy)(?![a-z])|\.(pos|xy)$", re.I)
 BUYING = re.compile(r"(?<![a-z])(bom|parts?[-_ ]?list|bill[-_ ]of[-_ ]materials?)(?![a-z])|(?<![a-z])parts(?=\.\w+$)", re.I)
@@ -1327,7 +1339,7 @@ def company(got, names, stem, others):
     low, d = stem.lower(), got["dir"]; up, _, last = d.rpartition("/"); theirs = [o.lower() for o in others if o.lower() != low]; out, left = [], []
     of = edition(got["names"][0][:-4] if got["names"][0].lower().endswith(".zip") else min({front(n) for n in got["names"]} - {None}, default=""), low)
     for x in [d] + ([up] if last and re.search("gerber|plot|cam", last, re.I) else []):
-        sent = bool(SENT.search(x.rpartition("/")[2]))
+        a, _, b = x.rpartition("/"); sent = bool(SENT.search(a.rpartition("/")[2] if BY_DAY.fullmatch(b) else b))
         for n in sorted(names(x), key=natural):
             own = is_of(n.rpartition(".")[0], (low, *theirs))
             if n not in got["names"] and (own == low or not own and got["open"]) and (k := goes_with(n, sent)): left.append(n) if k != "notes" and stranger(n, low, own, of) else out.append((x, n, k))
@@ -1354,11 +1366,12 @@ def choose(found, stem, others=(), crowd=lambda: False):
     named = lambda n: is_of(n[:-4], (low, *theirs)) == low
     may = lambda n, open_: n.lower().endswith(".zip") and (named(n) or not is_of(n[:-4], theirs) and PACK.search(n) and free(open_))
     zips = [(d, n) for d, names, open_ in found for n in sorted([n for n in names if may(n, open_)], key=lambda n: rank(n, stem), reverse=True)]
+    day = lambda d: next((v for v in reversed(d.split("/")) if BY_DAY.fullmatch(v)), ""); same_day = lambda d: [z for z in zips if day(z[0]) in ("", day(d))]     # a zip of another day is an older set, not this one gone wrong
     for own in (True, False):
         for d, names, open_ in found:
-            if (own or free(open_)) and (g := loose(names, own)): return {"dir": d, "names": g, "zips": zips[:8], "open": free(open_)}
+            if (own or free(open_)) and (g := loose(names, own)): return {"dir": d, "names": g, "zips": same_day(d)[:8], "open": free(open_)}
         z = next((z for z in zips if named(z[1]) == own and (PACK.search(z[1]) or PACK.search(z[0]))), None)
-        if z: return {"dir": z[0], "names": [z[1]], "zips": [x for x in zips if x != z][:8], "open": free(next(o for d, _, o in found if d == z[0]))}
+        if z: return {"dir": z[0], "names": [z[1]], "zips": [x for x in same_day(z[0]) if x != z][:8], "open": free(next(o for d, _, o in found if d == z[0]))}
     return None
 
 
@@ -1400,7 +1413,10 @@ def stored(rel, f, ref, rev, D, ok, real, order=""):
     seen = lambda d, n: n.isprintable() and ok([v for v in (d + "/" + n).split("/") if v]); may = lambda d, n: (NAMES.search(n) or n.lower().endswith(".zip")) and seen(d, n)       # a name that isn't text can't be asked for, and one the reader may not see isn't told of
     if not ref and not rev:
         found, others = [], []
-        for d, open_ in rooms(here, posted):
+        def inner(d):
+            try: return [e.name for e in itertools.islice(os.scandir(D.HOME / d), 20000) if e.is_dir(follow_symlinks=False) and seen(d, e.name)]
+            except OSError: return []
+        for d, open_ in days(rooms(here, posted), inner):
             try: names = [e.name for e in itertools.islice(os.scandir(D.HOME / d), 20000) if e.is_file(follow_symlinks=False)]
             except OSError: continue
             if d == here: others = boards(names)
@@ -1438,6 +1454,8 @@ def stored(rel, f, ref, rev, D, ok, real, order=""):
             if len(a) == 4 and a[1] == b"blob" and a[0] != b"120000" and a[3].isdigit(): by.setdefault(d, {})[n] = (a[2].decode(), int(a[3]))
     look(*[d + "/" for d, _ in want if d])
     if any(not d for d, _ in want): look()
+    known = {d for d, _ in want}; want = days(want, lambda d: [n for x, n in under if x == d])
+    if more_ := [d + "/" for d, _ in want if d not in known]: look(*more_)
     def crowd():
         up, _, own = folder.rpartition("/"); look(*([up + "/"] if up else [])); near = [(d + "/" if d else "") + n + "/" for d, n in under if d == up and n != own]
         if len(near) > 60 or boards(by.get(up, ())): return True

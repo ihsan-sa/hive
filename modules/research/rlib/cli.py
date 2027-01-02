@@ -143,7 +143,10 @@ def c_fetch(a):
         said = json.dumps({"url": a.url, "status": "stopped", "note": note, **({"instead": hint} if hint else {}), **({"shop_list": closed} if closed else {})}, indent=1, ensure_ascii=False) if _json(a) else f"status: stopped\nurl: {a.url}\nnote: {note}" + (f"\n{SHOP_READS}{hint}" if hint else "") + (f"\n{closed}" if closed else "")
         store.note_read(a.url, "stopped", note)
         os.write(1, (said + "\n").encode()); _end_stopped(sig, 3)   # os.write: print can't be re-entered from a signal handler
-    with _on_stop(stop): p = fetcher.parts_page(a.url) or fetcher.fetch(a.url, _case(a), refresh=a.refresh, allow_archive=not a.no_archive, allow_browser=not a.no_browser)
+    with _on_stop(stop):
+        p = fetcher.parts_page(a.url) or fetcher.fetch(a.url, _case(a), refresh=a.refresh, allow_archive=not a.no_archive, allow_browser=not a.no_browser)
+        old = f"an archive copy of the page itself, from {p.get('snapshot') or 'an unknown day'}: {p.get('final_url')}" if p.get("via") == "archive" else ""   # a part page is asked for its price and stock, and those are old there
+        if (p["status"] == "blocked" or old) and (other := fetcher.same_part(a.url, p.get("note"))): p = {**other, "note": "; ".join(filter(None, [other["note"], p.get("note"), old]))}
     if p["status"] == "blocked" and (used_up := getattr(fetcher.LAST, "parts_limit", "")): p = {**p, "note": "; ".join(filter(None, [used_up, p.get("note")]))}
     store.note_read(a.url, p["status"], p.get("note"), p.get("via"))
     if p["status"] == "blocked" and (hint := fetcher.shop_hint(a.url, p.get("note"))): p = {**p, "instead": hint}

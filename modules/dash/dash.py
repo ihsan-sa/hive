@@ -553,7 +553,7 @@ def activity(out):
     if cur:
         d = post_draft(partial_str("".join(cur["raw"])))
         if d and d[0].strip(): res["draft"] = {"text": d[0][-DRAFT_MAX:], "thread": d[1], "at": m}
-    res["said"] = short(res["said"], 600); res["doing"] = short(res["doing"], 300)
+    res["said"] = short(redact(res["said"]), 600); res["doing"] = short(redact(res["doing"]), 300)   # hidden first, then cut: a key cut in two no longer looks like one
     _activity[str(p)] = (m, res)
     return res
 
@@ -2826,7 +2826,7 @@ def live():
             "jobs": jobs.get(r.get("name", f.stem)), "shells": bg_shells(r.get("pid")),
         })
     keep = {str(a["out"]) for a in agents}
-    for k in [k for k in _activity if k not in keep]: del _activity[k]
+    for k in [k for k in list(_activity) if k not in keep]: _activity.pop(k, None)   # two requests can be here at once
     with _calls_lock:
         for k in [k for k in _calls if k not in keep]: del _calls[k]
     for k in set(_gone) - {(a["name"], a["pid"]) for a in agents}: _gone.pop(k, None)
@@ -2995,7 +2995,9 @@ def work_tier_change(d):
     if op == "new" and isinstance(d.get("pct"), str) and re.fullmatch(r"[0-9]{1,3}", d["pct"]): args += ["--stop", d["pct"]]
     r = _wt_run(args)
     if r.returncode: raise ValueError(((r.stderr or r.stdout).strip().splitlines() or ["that didn't work"])[-1].removeprefix("hive tier: "))
-    return work_tiers()
+    # a focus that went off: the other projects whose conversations are filed in it stop too, one line each (core/tiers.py say_also); an older core says nothing
+    also = [l.split(" (thread ", 1) for l in r.stdout.splitlines() if l.startswith("  Stops with it: ") and " (thread " in l]
+    return {**work_tiers(), "also": [{"project": a.removeprefix("  Stops with it: "), "thread": b.split(",")[0]} for a, b in also]}
 
 def plain_file(path, tail=False, size=8192):
     """Part of a file agents wrote, or "": never through a link at its end, never waiting on a pipe, only a regular file."""
@@ -3127,8 +3129,9 @@ def text(s, width=None):
 # ---------- cost, tokens, limits, from the session logs ----------
 
 SECRET = re.compile(r"-----BEGIN [A-Z ]*PRIVATE KEY-----.*?(?:-----END [A-Z ]*PRIVATE KEY-----|\Z)"
-                    r"|(?:gh[pousr]_|github_pat_|xox[abp]-|\bsk-(?:ant|or|proj|svcacct|admin)-)[\w-]+|\bsk-[A-Za-z0-9]{20,}|\bAKIA[0-9A-Z]{16}\b|\bAIza[\w-]{30,}"
-                    r"|Bearer\s+[\w.+/=-]{8,}|(?P<label>(?:api[_-]?key|passw(?:or)?d|secret|token)[\"']?\s*[=:]\s*[\"']?)[\w.+/=-]{8,}", re.I | re.S)
+                    r"|(?:gh[pousr]_|github_pat_|xox[abp]-|\bsk-(?:ant|or|proj|svcacct|admin)-)[\w-]+|\bsk-[A-Za-z0-9]{20,}|\bAKIA[0-9A-Z]{16}\b|\bAIza[\w-]{30,}|\b[rs]k_live_\w{8,}|\bxapp-[\w-]{8,}"
+                    r"|Bearer\s+[\w.+/=-]{8,}|(?<=://)[^\s/:@\"'<>]{1,80}:[^\s/@\"'<>]{6,}(?=@)"
+                    r"|(?P<label>(?:api[_-]?key|passw(?:or)?d|secret|token)(?:\\?[\"'])?\s*[=:]\s*(?:\\?[\"'])?|--(?:api-key|password|secret|token)\s+[\"']?)[\w.+/=-]{8,}", re.I | re.S)
 
 
 def redact(s):
@@ -3565,9 +3568,9 @@ def agent_feed(name, limit=70):
             t = ts(e.get("timestamp"))
             for c in e.get("message", {}).get("content") or []:
                 if c.get("type") == "tool_use":
-                    out.append({"t": t, "k": "tool", "tool": c.get("name"), "x": redact(short(describe_tool(c.get("name"), c.get("input")), 400))})
+                    out.append({"t": t, "k": "tool", "tool": c.get("name"), "x": short(redact(describe_tool(c.get("name"), c.get("input"))), 400)})
                 elif c.get("type") == "text" and c.get("text", "").strip():
-                    out.append({"t": t, "k": "said", "x": redact(c["text"][:1500])})
+                    out.append({"t": t, "k": "said", "x": redact(c["text"])[:1500]})
     return out[-limit:]
 
 
@@ -3648,7 +3651,7 @@ def _ran_step(c):
         cmd = str(i.get("command") or "")
         if not cmd.strip() or _POST_CMD.search(cmd + "\n") or _ran_word(cmd) in RAN_SKIP: return None
         lang = "python" if _ran_word(cmd).startswith("python") else "node" if _ran_word(cmd) == "node" else "shell"
-        return {"what": short(i.get("description") or "", 160), "lang": lang, "code": redact(_ran_clip(cmd)), "out": redact(_ran_clip(c["out"])), "err": c["err"], "t": c["t"],
+        return {"what": short(i.get("description") or "", 160), "lang": lang, "code": _ran_clip(redact(cmd)), "out": _ran_clip(redact(c["out"])), "err": c["err"], "t": c["t"],
                 **({} if c.get("done", True) else {"running": True})}
     if c["name"] == "Skill":   # E203d: a skill the run loaded (one a module brought, or a learned one), named in plain words
         sk = str(i.get("skill") or i.get("name") or "").strip()
@@ -3661,7 +3664,7 @@ def _ran_step(c):
         if Path(fp).suffix.lower() not in RAN_EXT: return None
         code = i.get("content") if c["name"] == "Write" else i.get("new_string")
         return {"what": ("Wrote " if c["name"] == "Write" else "Changed ") + Path(fp).name, "lang": "file", "file": Path(fp).name,
-                "code": redact(_ran_clip(code)), "out": "", "err": c["err"], "t": c["t"]}
+                "code": _ran_clip(redact(code)), "out": "", "err": c["err"], "t": c["t"]}
     return None
 
 
@@ -3915,9 +3918,9 @@ def _work_scan(q):
                         if re.search(r"\bgit\b[^\n|;&]*\bcommit\b", cmd) and "--dry-run" not in cmd:
                             m = COMMIT_MSG.search(cmd)
                             msg = m and (m.group(1) or m.group(2) or m.group(4))
-                            if msg and not msg.startswith("$("): w["commits"].append({"t": t, "x": redact(short(msg, 140))})
+                            if msg and not msg.startswith("$("): w["commits"].append({"t": t, "x": short(redact(msg), 140)})
                         m = PR_TITLE.search(cmd)
-                        if m: w["prs"].append({"t": t, "x": redact(short(m.group(1) or m.group(2), 140))})
+                        if m: w["prs"].append({"t": t, "x": short(redact(m.group(1) or m.group(2)), 140)})
                     for f, kind in hits:
                         f = path(f)
                         if not f or f.startswith("/tmp/") or "/.claude" in f: continue
@@ -4134,10 +4137,10 @@ class Steps:
                                 inp = c.get("input") or {}
                                 tool = sys.intern(str(c.get("name") or ""))
                                 d = inp.get("command") or inp.get("file_path") or inp.get("notebook_path") or inp.get("pattern") or inp.get("url") or inp.get("query") or inp.get("prompt") or ""
-                                x, d = redact(short(describe_tool(tool, inp), 220)), redact(short(d, 400))
+                                x, d = short(redact(describe_tool(tool, inp)), 220), short(redact(d), 400)
                                 new.append((t, name, thread, "tool", tool, x, d))
                             elif c.get("type") == "text" and str(c.get("text") or "").strip():
-                                x = redact(short(c["text"], 400))
+                                x = short(redact(c["text"]), 400)
                                 new.append((t, name, thread, "said", "", x, ""))
                     if not self.ready:   # the first pass reads a week of sessions (GBs); drop their page cache so it isn't charged to the dash (same as Usage)
                         try: os.posix_fadvise(fh.fileno(), 0, 0, os.POSIX_FADV_DONTNEED)
@@ -4644,9 +4647,11 @@ class Jobs:
                 f.seek(0, 2); f.seek(max(0, f.tell() - 8192))
                 for ln in f.read().decode(errors="replace").splitlines()[-10:][::-1]:
                     c = ln.split("\t")
-                    if len(c) >= 7: done.append({"end": datetime.fromisoformat(c[0]).timestamp(), "agent": c[1], "lane": c[2], "waited": int(c[3]), "ran": int(c[4]), "rc": int(c[5]), "cmd": redact(c[6]),
-                                                 **where(None, c[6], c[2])})
-        except (OSError, ValueError): pass
+                    if len(c) < 7: continue
+                    try: done.append({"end": datetime.fromisoformat(c[0]).timestamp(), "agent": c[1], "lane": c[2], "waited": int(c[3]), "ran": int(c[4]), "rc": int(c[5]), "cmd": redact(c[6]),
+                                      **where(None, c[6], c[2])})
+                    except ValueError: pass   # one broken row hides itself, not the older ones
+        except OSError: pass
         return {"at": t, "running": running, "queued": queued, "outside": outside, "done": done, "gates": gates, "split": split,
                 "slots": cpus, "held": held,
                 "machine": {"cpus": cpus, "load": load, "busy": busy, "blocked": int(stat.get("procs_blocked", [0])[0]), "mem": mem, "psi": psi,
@@ -7947,7 +7952,8 @@ def kb_index_warm():
     """Read the Knowledge page's lists once at start so the first visit finds them, each stamped old so a visit still looks again and misses no new note.
     The notes map goes first: it is what the page shows and reads in under a second, while the index took 8 s and the history 5 on a busy machine. Behind them
     it kept a visitor 40 s after a restart waiting for 5 s, and one before it was read at start for 23 (2027-01-01)."""
-    try: kb_map(); kb_map_memo["t"] = 1
+    t = time.time()
+    try: kb_map(); kb_map_memo["t"] = 1; print(f"kb_map: first read in {time.time() - t:.1f} s", flush=True)
     except Exception as e: print("kb_map", repr(e)[:300], flush=True)   # the other two are still read
     with kb_index_lock:
         kb_index_read(); kb_index_memo["t"] = 1
@@ -8085,6 +8091,7 @@ def kb_lines(q):
 # passages agents get from `kb find`, with snippets. No kb.py or no index yet: the page falls back to kb_search's plain matches.
 kb_tool_memo = {"mod": None, "tried": 0.0, "fresh": 0.0, "busy": False}
 kb_map_memo, kb_map_lock = {"t": 0, "v": None, "gen": 0}, threading.Lock()
+KB_MAP_WAIT = 1   # seconds a visitor waits for a newer list when there is an older one
 KB_GEN_LOCK = threading.Lock()   # held for a moment: a wipe can't fall between "is this still the newest?" and the keeping
 KB_TEXTS = {}   # {a note's path: (what its file was, its text)}: about 2 MB for all of them, and on a busy machine reading 1,300 files anew took up to 28 s
 
@@ -8222,10 +8229,11 @@ def kb_note_text(rel):
 
 
 def kb_map():
-    """Every note under ~/kb: title, size, time, topic, and the notes it links to. One over a minute old is handed back at once and made anew behind the page; one over an hour old is waited for."""
+    """Every note under ~/kb: title, size, time, topic, and the notes it links to. One over a minute old is handed back at once and made anew behind the page; one over an hour old, or from
+    the start, goes out marked "old" if the new one takes over KB_MAP_WAIT, and the page asks again (the first visitor waited 13 s for a list that was there, 2027-01-01)."""
     age, v = time.time() - kb_map_memo["t"], kb_map_memo["v"]
     if v and age < 60: return v
-    if v and age < 3600:
+    if v:
         if kb_map_lock.acquire(blocking=False):
             def again():
                 try: kb_map_read()
@@ -8233,7 +8241,10 @@ def kb_map():
                 finally: kb_map_lock.release()
             try: threading.Thread(target=again, daemon=True).start()
             except RuntimeError: kb_map_lock.release()
-        return v
+        if age < 3600: return v
+        if kb_map_lock.acquire(timeout=KB_MAP_WAIT): kb_map_lock.release()
+        t, v = kb_map_memo["t"], kb_map_memo["v"]
+        if v: return v if time.time() - t < 3600 else {**v, "old": True}   # none: a note was moved meanwhile, and the old list may name its old place
     with kb_map_lock:   # two at once read the notes once
         return kb_map_memo["v"] if kb_map_memo["v"] and time.time() - kb_map_memo["t"] < 60 else kb_map_read()
 
@@ -12389,8 +12400,8 @@ def sync_accounts():
     owned = owned_entries()
     with _cfg_lock:
         path = HOME / "core" / "config.json"
-        c = jload(path, {})
-        if not isinstance(c, dict): return
+        c = jload(path) if path.exists() else {}
+        if not isinstance(c, dict): return   # there but unreadable: left alone, or only the accounts would be written over it
         old = c.get("providers") if isinstance(c.get("providers"), dict) else {}
         prov = {k: v for k, v in old.items() if hand_made(k, v)}
         added = {}

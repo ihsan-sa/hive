@@ -104,6 +104,9 @@ def _direct(url):
 def is_redirector(url): return (urllib.parse.urlsplit(url or "").hostname or "").lower() in REDIRECTORS
 
 
+ARROW_PART = re.compile(r"^https?://www\.arrow\.com/(?:[^/?#]+/)?products/([^/?#]+)/[^/?#]+/?(?:[?#]|$)", re.I)   # seen to answer a browser with its menus and "We don't have prices now", and no part
+
+
 def _browser(url):
     html, err = net.chrome_dump(url, budget_ms=12000, timeout=80) if is_redirector(url) else net.chrome_dump(url, plain_after=25)   # Google's hop to the article and the article itself: 7 s came back empty for a career head's link, 12 s read it
     if err: return None, err
@@ -111,6 +114,8 @@ def _browser(url):
     if _looks_blocked(parsed): return None, "challenge page in a browser"
     if _says_missing(parsed): return None, MISSING
     if len(parsed["text"]) < THIN: return None, "almost no text in a browser"
+    squash = lambda t: re.sub(r"[^a-z0-9]", "", urllib.parse.unquote(t or "").lower())
+    if (m := ARROW_PART.match(url)) and squash(m[1]) not in squash(f"{parsed['title']} {parsed['text']}"): return None, "the shop's empty page in a browser, without the part"
     # The browser route can't see a status or a redirect, so a page's own word for where it lives is the best there is. http stays 0: nobody saw one. Only within the site asked for: a page can't talk its way onto someone's official domain.
     m = re.search(r"""<link[^>]+rel=["']canonical["'][^>]+href=["'](https?://[^"']+)|<meta[^>]+property=["']og:url["'][^>]+content=["'](https?://[^"']+)""", html[:200000], re.I)
     said = (m.group(1) or m.group(2)) if m else url
@@ -358,12 +363,25 @@ def parts_page(url):
     """A Digi-Key product page, or a Phoenix Contact one by its order number, as Digi-Key's product search tells it, through the key saved for the shop module; None when that can't answer. LAST.parts_limit then says so if the day's calls are used up, else it is "".
     Both sites' pages turn robots away; the search is there for programs. Never saved to a case: its terms bar keeping the data."""
     LAST.parts_limit = ""
-    if not PARTS_PAGE.match(url or "") or not PARTS_TOOL.exists(): return None
+    return _parts_tool("--page", url, "read this page") if PARTS_PAGE.match(url or "") else None
+
+
+OTHER_SHOP = re.compile(r"^https?://(?:www\.jameco\.com/z/|www\.arrow\.com/(?:[^/?#]+/)?products/|(?!community\.)(?:[a-z0-9-]+\.)?(?:element14|farnell|newark)\.com/[^?#]*/dp/)[^\s?#]", re.I)   # part pages with the maker's number in the address, at shops that turn programs away
+
+
+def same_part(url, note=""):
+    """Digi-Key's page for the part another shop's address names, for a page every route here was refused; None when its search isn't sure it is the same part. The note says whose page it is. Not for a page that doesn't exist, and never saved to a case, like parts_page."""
+    if not OTHER_SHOP.match(url or "") or re.search(r"HTTP 4(?:04|10)\b", note or ""): return None   # LAST.parts_limit stays as parts_page left it
+    return _parts_tool("--same", url, "look up the part this page is for")
+
+
+def _parts_tool(how, url, can):
+    if not PARTS_TOOL.exists(): return None
     try:
         net.check_url(url, resolve=False)
-        d = json.loads(subprocess.run([sys.executable, str(PARTS_TOOL), "--page", url], capture_output=True, text=True, timeout=50).stdout)
+        d = json.loads(subprocess.run([sys.executable, str(PARTS_TOOL), how, url], capture_output=True, text=True, timeout=50).stdout)
     except (net.Refused, OSError, ValueError, subprocess.TimeoutExpired): return None   # fetch says why an address is refused
-    if isinstance(d, dict) and d.get("limit"): LAST.parts_limit = "Digi-Key's product search, which can read this page, is used up" + (f" until {d['until']}" if d.get("until") else "")
+    if isinstance(d, dict) and d.get("limit"): LAST.parts_limit = f"Digi-Key's product search, which can {can}, is used up" + (f" until {d['until']}" if d.get("until") else "")
     if not isinstance(d, dict) or d.get("status") != "pass" or not d.get("text"): return None
     note = "; ".join(filter(None, [d.get("note"), "from Digi-Key's product search, prices in the currency named: name Digi-Key beside them and don't keep them in a file"]))
     return dict(url=url, final_url=d.get("url") or url, via="Digi-Key's product search", status="ok", http=0, title=d.get("title") or "", text=d["text"], date="", links=[], people_ld=[], note=note, fetched_at=now())

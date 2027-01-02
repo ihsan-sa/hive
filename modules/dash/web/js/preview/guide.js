@@ -46,6 +46,7 @@ export function guideView(it, { signal, read, open, model, picture, kept, sync }
   awake(root, signal); return root;
 }
 
+const LONGEST = 20e3;   // Play all stays on a step for the time it takes to read, up to this
 const REST = 30 * 60e3;   // nobody touched it for this long: the screen may sleep again, so a guide left open doesn't light a room all night
 /** The screen stays on while the guide is open and in front: hands with glue or solder on them can't wake it. */
 function awake(root, signal) {
@@ -81,7 +82,9 @@ function player(g, it, { signal, open, model, picture, copyAt, mine }) {
   const stage = h("div", { class: "gd-stage" }, cv, tags, note, cover, name, h("div", { class: "gd-tools" }, bMove, bPut, bAgain, bReal), apart);
   const side = h("div", { class: "gd-side" }), count = h("span", { class: "gd-count" }), pick = h("select", { class: "gd-pick", "aria-label": tr("Go to a step"), onchange: e => go(+e.target.value) });
   pick.append(h("option", { value: "-1" }, tr("The finished build")), ...g.steps.map((s, i) => h("option", { value: String(i) }, lit(`${i + 1}. ${s.title}`))));
-  const bar = h("div", { class: "gd-bar" }, bBack, h("div", { class: "gd-mid" }, pick), bPlay, bNext);
+  const fill = h("i", { class: "gd-fill", "aria-hidden": "true" }); let filling = null;   // Play all: how long this step still stays
+  const wait = ms => { filling?.cancel(); filling = ms ? fill.animate([{ transform: "scaleX(0)" }, { transform: "scaleX(1)" }], { duration: ms, fill: "forwards" }) : null; };
+  const bar = h("div", { class: "gd-bar" }, fill, bBack, h("div", { class: "gd-mid" }, pick), bPlay, bNext);
   const TABS = [["build", tr("Build")], g.order && ["order", tr("To order")], g.print && ["print", tr("Print")], g.tools && ["tools", tr("Tools")]].filter(Boolean);
   const nav = h("div", { class: "gd-nav", role: "tablist" }, ...TABS.map(([k, w]) => h("button", { type: "button", role: "tab", class: "gd-tab", "data-k": k, onclick: () => { tab = k; words(); } }, w)));
   const el = h("div", { class: "gd-in" }, h("div", { class: "gd-top" }, h("h2", { class: "gd-title" }, lit(g.title)), nav), h("div", { class: "gd-body" }, stage, side), bar);
@@ -89,7 +92,7 @@ function player(g, it, { signal, open, model, picture, copyAt, mine }) {
   const itemOf = id => (g.order || []).find(o => o.id === id);
 
   function go(i) { i = Math.max(-1, Math.min(N - 1, i)); if (tab !== "build") tab = "build"; const same = i === at; at = i; told = true; set("at", i); words(); if (D) D.enter(i, same); }
-  function play(on) { if (!D) return; D.auto = on; bPlay.title = wPlay.textContent = on ? tr("Stop") : tr("Play all"); bPlay.toggleAttribute("data-on", on); if (on) { if (at >= N - 1) go(0); else if (at < 0) go(0); else D.enter(at, true); } }
+  function play(on) { if (!D) return; D.auto = on; if (!on) D.rest(); bPlay.title = wPlay.textContent = on ? tr("Stop") : tr("Play all"); bPlay.toggleAttribute("data-on", on); if (on) { if (at >= N - 1) go(0); else if (at < 0) go(0); else D.enter(at, true); } }
   const marks = () => { for (const o of pick.options) if (+o.value >= 0) o.textContent = lit(`${+o.value + 1}. ${g.steps[+o.value].title}`).textContent + (kept.done[sid(+o.value)] ? " \u2713" : ""); };
   // news from another device: the words are drawn again, and the guide goes to the step they went to there. While a number is typed it waits until that is done.
   let typed = 0, waiting = null, later = 0; const inBox = () => document.activeElement?.classList.contains("gd-num") && side.contains(document.activeElement);
@@ -128,7 +131,7 @@ function player(g, it, { signal, open, model, picture, copyAt, mine }) {
     return [h("h3", {}, lit(`${i + 1}. ${s.title}`)), old.has(id) && h("div", { class: "gd-moved" }, h("b", {}, tr("This step may be out of date")), P(tr("The design has changed since somebody last checked this step."))),
       s.time?.hands && h("p", { class: "gd-time" }, takes(s.time), s.time.from && h("small", {}, lit(s.time.from))),
       s.need && h("ul", { class: "gd-need" }, ...s.need.map(n => h("li", {}, h("b", {}, lit(n.n + " × ")), lit(n.what), n.item && itemOf(n.item) && !has(itemOf(n.item)) ? h("button", { type: "button", class: "gd-toorder", onclick: () => { tab = "order"; words(); } }, tr("not bought yet")) : n.item && itemOf(n.item) && !came(itemOf(n.item)) && !kept.done[id] ? h("button", { type: "button", class: "gd-toorder", onclick: () => { tab = "order"; words(); } }, tr("not here yet")) : null))),
-      s.use && h("p", { class: "gd-use" }, h("b", {}, tr("Get out: ")), lit(list(s.use).join(", "))), keys(s, i), reads(s), ...list(s.do).map(P),
+      list(s.use).length > 0 && h("p", { class: "gd-use" }, h("b", {}, tr("Get out: ")), lit(list(s.use).join(", "))), keys(s, i), reads(s), ...list(s.do).map(P),
       s.careful && h("div", { class: "gd-careful" }, h("b", {}, tr("Careful")), ...list(s.careful).map(P)), s.right && h("div", { class: "gd-right" }, h("b", {}, tr("It's right when")), ...list(s.right).map(P)), s.wrong && h("div", { class: "gd-wrong" }, h("b", {}, tr("If it isn't")), ...list(s.wrong).map(P)), list(s.readings).length && measures(s, id),
       s.open && h("div", { class: "gd-open" }, h("b", {}, tr("Not settled in the design")), ...list(s.open).map(P)), h("label", { class: "gd-done" }, tick, tr("Done")), i === N - 1 && end].filter(Boolean);
   }
@@ -234,13 +237,13 @@ function player(g, it, { signal, open, model, picture, copyAt, mine }) {
   (async () => {
     const [lib, buf] = await Promise.all([loadLib(), model(g.model)]); if (signal?.aborted) return;
     const gltf = await new lib.GLTFLoader().parseAsync(buf, ""); if (signal?.aborted) return;
-    D = scene3d(lib, gltf.scene, g, { cv, stage, tags, name, bMove, bPut, bReal, slide, signal, ended: () => { if (D.auto) { if (at >= N - 1) play(false); else go(at + 1); } }, stop: () => D.auto && play(false), pressed });
+    D = scene3d(lib, gltf.scene, g, { cv, stage, tags, name, bMove, bPut, bReal, slide, signal, ended: () => { if (D.auto) { if (at >= N - 1) play(false); else go(at + 1); } }, stop: () => D.auto && play(false), wait, pressed });
     el._guide = D; note.remove(); D.enter(at, false, true);
   })().catch(e => { if (!signal?.aborted) note.textContent = tr("The 3D parts didn't load: ") + e.message; });
   return el;
 }
 
-function scene3d(lib, model, g, { cv, stage, tags, name, bMove, bPut, bReal, slide, signal, ended, stop, pressed }) {
+function scene3d(lib, model, g, { cv, stage, tags, name, bMove, bPut, bReal, slide, signal, ended, stop, wait, pressed }) {
   const { T } = lib, S = stand(lib, cv), { renderer, scene } = S, cam = new T.PerspectiveCamera(32, 1, .002, 20), orbit = new lib.OrbitControls(cam, cv), ray = new T.Raycaster(), v = new T.Vector3();
   orbit.enableDamping = true; orbit.dampingFactor = .12; orbit.zoomToCursor = true;
   scene.add(model); model.updateMatrixWorld(true);
@@ -269,7 +272,7 @@ function scene3d(lib, model, g, { cv, stage, tags, name, bMove, bPut, bReal, sli
   Object.assign(key.shadow.camera, { left: -R * 2, right: R * 2, top: R * 2, bottom: -R * 2, near: R * .5, far: R * 6 }); scene.add(key, key.target); for (const l of scene.children) if (l.isDirectionalLight && l !== key) l.intensity = .5;
   const floor = new T.Mesh(new T.PlaneGeometry(R * 16, R * 16), new T.ShadowMaterial({ opacity: .42 })); floor.rotation.x = -Math.PI / 2; floor.position.y = all.min.y - .0002; floor.receiveShadow = true; scene.add(floor);
   const ghosts = new Map(), ghost = m => { if (!ghosts.has(m)) { const x = m.clone(); x.transparent = true; x.opacity = .22; x.depthWrite = false; ghosts.set(m, x); } return ghosts.get(m); };
-  let i = -1, t0 = 0, dur = 0, run = false, open = 0, W = 0, H = 0, raf = 0, flight = null, over = false, hold = 0, view = null; const fine = !matchMedia("(pointer:coarse)").matches; let grabbing = fine;
+  let i = -1, t0 = 0, dur = 0, run = false, open = 0, W = 0, H = 0, raf = 0, flight = null, over = false, next = 0, hold = 0, view = null; const fine = !matchMedia("(pointer:coarse)").matches; let grabbing = fine;
   const still = matchMedia("(prefers-reduced-motion:reduce)").matches, SEC = 1250;
   bMove.setAttribute("aria-pressed", String(grabbing));
 
@@ -335,7 +338,7 @@ function scene3d(lib, model, g, { cv, stage, tags, name, bMove, bPut, bReal, sli
     if (run) moved = true; pose(now);
     if (flight) { turned = true; const k = ease(Math.min(1, (now - flight.t) / flight.ms)); cam.position.lerpVectors(flight.a, flight.b, k).sub(v.lerpVectors(flight.ta, flight.tb, k)).setLength(flight.da + (flight.db - flight.da) * k).add(v); orbit.target.copy(v); cam.lookAt(v); if (k >= 1) { flight = null; orbit.update(); } }
     const turning = !flight && orbit.update(); if (turning) turned = true; const more = paint(now); label();
-    if (run || flight || turning || more) draw(); if (!(run || flight || turning)) if (api.auto && !over) { over = true; setTimeout(() => api.auto && !signal?.aborted && ended(), Math.max(2600, 45 * JSON.stringify(g.steps[i]?.do || "").length)); }
+    if (run || flight || turning || more) draw(); if (!(run || flight || turning)) if (api.auto && !over) { over = true; const ms = Math.min(LONGEST, Math.max(2600, 45 * JSON.stringify(g.steps[i]?.do || "").length)); wait(ms); next = setTimeout(() => api.auto && !signal?.aborted && ended(), ms); }
   }
   // turned: from where the person looks now, not from the file's side. Taken apart, the parts are where the slider has put them.
   const see = (w, now) => { view = w; fly(i, !!now); for (const m of marks) if (m.a.look) m.e.setAttribute("aria-pressed", String(m.a.view === w)); draw(); };
@@ -401,9 +404,10 @@ function scene3d(lib, model, g, { cv, stage, tags, name, bMove, bPut, bReal, sli
     where: n => { const p = parts.get(n); v.copy(p.c).add(p.o.position).project(cam); const r = cv.getBoundingClientRect(); return { x: r.left + (v.x + 1) / 2 * r.width, y: r.top + (1 - v.y) / 2 * r.height, on: p.o.visible, off: p.o.position.toArray() }; },
     hitAt: (x, y) => hit({ clientX: x, clientY: y })?.object.userData.part.name,
     turned: () => jobK, tools: () => tools.children,
-    turn(k) { run = false; over = false; view = null; api.touched = false; api.put(true); open = 0; slide.value = 0; setJob(k); moved = true; settle(); say(null); fly(i); draw(); },
+    rest() { clearTimeout(next); wait(0); },   // a wait left running would cut the next step short
+    turn(k) { api.rest(); run = false; over = false; view = null; api.touched = false; api.put(true); open = 0; slide.value = 0; setJob(k); moved = true; settle(); say(null); fly(i); draw(); },
     enter(n, again, now) {
-      setJob(null); i = n; over = false; view = null; api.touched = false; api.put(true); open = 0; slide.value = 0; run = n >= 0 && adds[n].length > 0 && !still; dur = n >= 0 && adds[n].length ? adds[n].at(-1).t0 + (adds[n].at(-1).view ? 2 : 1) : 0; t0 = performance.now() + (now || again ? 100 : 500);
+      api.rest(); setJob(null); i = n; over = false; view = null; api.touched = false; api.put(true); open = 0; slide.value = 0; run = n >= 0 && adds[n].length > 0 && !still; dur = n >= 0 && adds[n].length ? adds[n].at(-1).t0 + (adds[n].at(-1).view ? 2 : 1) : 0; t0 = performance.now() + (now || again ? 100 : 500);
       const gh = n >= 0 && g.steps[n].ghost ? globs(g.steps[n].ghost) : () => false; for (const p of parts.values()) p.ghost = gh(p.name); wear(); moved = true;
       settle();
       say(null); setMarks(); size(); fly(n, !!now); draw();

@@ -42,6 +42,8 @@
 .cad-ring{fill:none;stroke:#FF4D4D;stroke-width:2.5}
 .cad-hud{position:absolute;left:var(--s2);bottom:var(--s2);max-width:calc(100% - 16px);padding:2px 8px;border-radius:var(--r-s);background:#000a;color:#fff;font:12px/1.5 var(--mono);pointer-events:none;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .cad-hud:empty{display:none}
+.cad-newer{position:absolute;top:var(--s2);left:50%;transform:translateX(-50%);z-index:3;display:flex;align-items:center;gap:var(--s2);width:max-content;max-width:calc(100% - 16px);margin:0;padding:4px 4px 4px 12px;border-radius:var(--r-m);background:var(--surface);color:var(--ink);box-shadow:var(--e1),0 0 0 1px var(--line);font-size:var(--fs-meta,12px);line-height:18px}   /* which schematic this is, when a newer one than the board's own is shown */
+.cad-newer[hidden]{display:none}.cad-newer .btn{flex:none}
 .cad[data-tab=sch] .cad-hud{background:#fffe;color:#222;box-shadow:0 0 0 1px #0002}
 
 /* the card for what's selected, over the canvas's right edge */

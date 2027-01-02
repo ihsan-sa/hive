@@ -934,8 +934,8 @@ def _versions(x, fam, src, merged, idx, blobs):
     def committed(name, head):
         try: return _commit(fam["trees"][name], head, x.get("read", FILES)) if head else {}
         except TROUBLE: return {}
-    def put(files, t, where, draft, last, saved, back=False):   # back: a version put back by hand is not the commit it once was
-        k = (back, *sorted(files.items())); v = vs.setdefault(k, {"t": t, "where": [], "merged": False, "draft": draft, "rev": last and last[1][:9], "title": last[2] if last else "", "main": x["main"] in files, "files": files, "saved": saved})
+    def put(files, t, where, draft, last, saved, when, back=False):   # back: a version put back by hand is not the commit it once was
+        k = (back, *sorted(files.items())); v = vs.setdefault(k, {"t": t, "where": [], "merged": False, "draft": draft, "rev": last and last[1][:9], "title": last[2] if last else "", "main": x["main"] in files, "files": files, "saved": saved, "when": when})
         if where is None: v["merged"] = True
         else: v["where"].append(where)
     fs = x["files"]
@@ -943,9 +943,9 @@ def _versions(x, fam, src, merged, idx, blobs):
         tree = merged[3]; have = {p: tree[p] for p in fs if p in tree}
         if have:
             last = max((blobs[p][b] for p, b in have.items() if b in blobs.get(p, ())), default=None, key=lambda b: b[0])
-            put(have, last[0] if last else 0, None, False, last, blobs.get(x["main"], {}).get(have.get(x["main"]), (0,))[0])
+            put(have, last[0] if last else 0, None, False, last, blobs.get(x["main"], {}).get(have.get(x["main"]), (0,))[0], {p: blobs.get(p, {}).get(b, (0,))[0] for p, b in have.items()})
     for name, head in src:
-        ix, new = idx[name]; have, t, draft, last, saved, back = {}, 0, False, None, 0, False
+        ix, new = idx[name]; have, t, draft, last, saved, back, when = {}, 0, False, None, 0, False, {}
         for p in fs:
             e = ix.get(p)
             if e is None and p not in new: continue
@@ -964,15 +964,29 @@ def _versions(x, fam, src, merged, idx, blobs):
                 if last is None or c[0] > last[0]: last = c
                 at = c[0]
             else: draft = True; at = min(s.st_mtime, s.st_ctime, now)   # a file can carry any time it was given, and a later one than now would stay the newest
-            t = max(t, at)
+            t = max(t, at); when[p] = at
             if p == x["main"]: saved = at
-        if have: put(have, t, name, draft, last, saved, back)
+        if have: put(have, t, name, draft, last, saved, when, back)
     for v in vs.values():   # every file of that version, to say which drawings and results it has
-        w = v["where"][0] if v["where"] else None; v["has"] = merged[3] if w is None else {**idx[w][0], **idx[w][1]}
+        w = v["where"][0] if v["where"] else None; v["has"] = merged[3] if w is None else {**idx[w][0], **idx[w][1]}; v["every"] = list(vs.values())
     out = sorted((v for v in vs.values() if v["main"]), key=lambda v: (v["t"], v["saved"], v["merged"], not v["draft"]), reverse=True)   # saved: a sheet that both have can be the newest file of each, and the board under it later in one
     m = next((v for v in out if v["merged"]), None)
     if m and out[0] is not m and out[0]["t"] < time.time() - STALE: out.remove(m); out.insert(0, m)
     return out
+
+
+def _sheet(x, v):
+    """(the version whose schematic was saved later than the one of v, the version of board x that opens; when; when v's own was), or None. A schematic often goes on
+    without its board, on a branch that has no board at all. Only the sheets the two don't share count, and a copy that was left doesn't (STALE)."""
+    root = x["main"][:-10] + ".kicad_sch"; mine = v["files"]; out = []
+    if not x["main"].endswith(".kicad_pcb") or root not in mine: return None
+    left = time.time() - STALE if any(o["merged"] for o in v["every"]) else 0
+    for o in v["every"]:
+        other = [p for p in {**mine, **o["files"]} if p.endswith(".kicad_sch") and mine.get(p) != o["files"].get(p)]
+        t, was = (max((w["when"][p] for p in other if p in w["files"]), default=0) for w in (o, v))
+        if root in o["files"] and t > was and (o["merged"] or t >= left): out.append((t, o["merged"], was, o))
+    if not out: return None
+    t, _, was, o = max(out, key=lambda r: r[:2]); return o, t, was
 
 
 def _ahead(x, vs, y, ys, blobs):
@@ -1083,8 +1097,8 @@ def _gather(fam, kind=FILES):
 
 
 def read(name):
-    """One project: {project, designs: [...], t}. A design: {kind, name, in, main, home, t, path, ref, draft, merged, copy, who, chat, copies, more, trials, next}.
-    next: a trial of a board that has gone on past it (_next), when there is one. path (from home) and ref open its newest version; copy names the folder it is in when that isn't the merged one."""
+    """One project: {project, designs: [...], t}. A design: {kind, name, in, main, home, t, path, ref, draft, merged, copy, who, chat, copies, more, trials, next, sheet}.
+    sheet: the schematic of a later version, with t and was (when the board's own was saved), when that one is newer (_sheet). next: a trial of a board that has gone on past it (_next), when there is one. path (from home) and ref open its newest version; copy names the folder it is in when that isn't the merged one."""
     fam = families().get(name)
     if not fam: raise D.Gone("no such project")
     with _L: lk = _LOCKS.setdefault(name, threading.Lock()); c = _OUT.get(name)
@@ -1203,7 +1217,7 @@ def docs(name):
 
 # The last list of each project is on disk too: the app is restarted several times a day, and the first read after that can take ten seconds on a busy machine.
 LISTS, DAY = KEEP / "lists", 86400
-FORM, _BY = 1, {}   # add one when what a list has in it changes: one of another form isn't used. test_designlist.py says when. Add one too when an update is meant to hide something: the old list shows it until the first read ends, and no test notices. Not a hash of this file: after each update the biggest page then waited 20 s for a new list, and failed
+FORM, _BY = 2, {}   # add one when what a list has in it changes: one of another form isn't used. test_designlist.py says when. Add one too when an update is meant to hide something: the old list shows it until the first read ends, and no test notices. Not a hash of this file: after each update the biggest page then waited 20 s for a new list, and failed
 
 
 def _of(name, fam): repo = {n: str(c) for c, ns in fam["repos"].items() for n in ns}; return {"form": FORM, "name": name, "copies": {n: [str(p), repo.get(n, "")] for n, p in sorted(fam["trees"].items())}}
@@ -1276,7 +1290,8 @@ def page(name, ok=lambda parts: True, r=None):
         d = {k: v for k, v in d.items() if k not in ("all", "at", "past")}; d["beside"] = [f for f in d.get("beside", ()) if see(d["base"] + f)]; d["files"] = [f for f in d["files"] if see(d["base"] + f)]
         d["more"] = {k: fs for k, ps in d["more"].items() if (fs := [f for f in ps if see(d["base"] + f)])}
         d["copies"] = [c for c in d["copies"] if see(c["path"])]
-        if d.get("next") and not see(d["next"]["path"]): del d["next"]
+        for k in ("next", "sheet"):
+            if d.get(k) and not see(d[k]["path"]): del d[k]
         if d.get("guide") and not see(d["guide"]["path"]): del d["guide"]
         return d
     return {**{k: v for k, v in r.items() if k != "folds"}, "left": [n for n in r["left"] if ok(["projects", *n.split("/")])], "designs": [one(d) for d in r["designs"] if see(d["path"])]}
@@ -1526,6 +1541,18 @@ def _now(f, ref, rev):
     except (D.Busy, D.S.NoBox): return None
 
 
+def _stand(s, rel, ref, ok, real):
+    """A state (D.state, _now), and with a board or its schematic whose newest schematic is in another version (_sheet): that one as sheet, and a sig that changes with it
+    too. As the project was last read: an open viewer asks every few seconds. Only for the version that opens: an older copy somebody went back to keeps its own."""
+    c = canon(rel, soon=True) if s and rel.endswith((".kicad_pcb", ".kicad_sch")) else None
+    with _L: k = _OUT.get(c[0]["name"]) if c else None
+    sh = k and next((d["sheet"] for d in k[1]["designs"] if d.get("sheet") and d["path"][:-10] == rel[:-10] and d.get("ref", "") == ref), None)
+    if not sh: return s
+    try: its = D.state(find(lambda k: sh.get(k) or "", ok, real)[1], sh.get("ref", ""))
+    except (LookupError, OSError, RuntimeError, ValueError): return s   # it can't be read, or not be shown: the board's own
+    return {**s, "sig": hashlib.sha256((s["sig"] + its["sig"]).encode()).hexdigest()[:16], "settled": s["settled"] and its["settled"], "sheet": sh}
+
+
 def _told(s, ok):
     """sent()'s answer as one page may have it: None when there is none for it. unsure: a copy it may know of couldn't be read, so what is called the newest may not be."""
     if not s or not ok(s["path"].split("/")) or not ok(s["main"].split("/")): return None
@@ -1583,13 +1610,14 @@ def serve(what, arg, ok, real, cad, clean=None):
     if what == "thumb": return thumb.get(rel, f, ref, D, cad)   # None while it is being drawn
     if what in ("pcb", "sch", "model3d") and not rev: warm.opened(f, ref)
     now = lambda: D.at(f, rev, ref, models=what == "model3d") if rev or ref else f
+    stand = lambda: _stand(_now(f, ref, rev), rel, ref, ok, real)
     if what == "state":
         doc = arg("doc")[5:].strip("/") if arg("doc").startswith("path:") else rel   # a sheet's comments are its board's
         if not ok(doc.split("/")): raise D.Gone("no such design")
         notes = cad.notes_mtime(notes_doc(doc, cad))
         if arg("only") == "notes": return {"notes": notes}   # a file in a post never changes, but its comments are answered
         new = newer(rel, ref)
-        return {**D.state(f, ref), "newest": new if not new or ok((new.get("next") or new)["path"].split("/")) else {}, "notes": notes, **({"fab": _fab(arg, ok, real)} if arg("fab") else {})}
+        return {**_stand(D.state(f, ref), rel, ref, ok, real), "newest": new if not new or ok((new.get("next") or new)["path"].split("/")) else {}, "notes": notes, **({"fab": _fab(arg, ok, real)} if arg("fab") else {})}
     if what == "history": return D.history(f, ref)
     if what == "stock": return _stock(rel, f, ref, ok, real) if not rev else {}   # what could be bought when somebody last looked: about the board as it is now
     if what == "file" and arg("save"): return {"save": now(), "name": f.name}   # to keep: dash.py sends it, by the rules every download has
@@ -1601,12 +1629,12 @@ def serve(what, arg, ok, real, cad, clean=None):
     if what == "model3d" and arg("real") and f.suffix == ".kicad_pcb": return cad.pcb_real(now())   # what its Real look is drawn with
     keep = not rev and not rel.startswith("files/")   # a revision, or a file in a post, is never saved again
     if what == "model3d" and f.suffix == ".kicad_pcb":
-        st = _now(f, ref, rev); g = now(); r = (cad.glb_last(f, ref, g) or cad.glb_first(g)) if keep and arg("last") else cad.pcb_glb(g)
+        st = stand(); g = now(); r = (cad.glb_last(f, ref, g) or cad.glb_first(g)) if keep and arg("last") else cad.pcb_glb(g)
         if keep and not r.get("older"): cad.drawn(f, ref, r["key"], "3d")
         return {**r, "design": st, "rev": rev or None}
-    if what == "model3d": st = _now(f, ref, rev); return {**cad.model3d(now()), "marks": None if rev or ref else cad.marks3d(f), "design": st, "rev": rev or None}
+    if what == "model3d": st = stand(); return {**cad.model3d(now()), "marks": None if rev or ref else cad.marks3d(f), "design": st, "rev": rev or None}
     if what in ("layout", "series"):   # a chip's shapes; a simulation's traces, from x0 to x1
-        st = _now(f, ref, rev); g = now()
+        st = stand(); g = now()
         if what == "layout": r = chipfile.layout(g, cad)
         else: r = simdata.series(g, *_span(arg), int(arg("points") or 2000), cad=cad, table=int(arg("table")) if arg("table") else None, pick=[int(i) for i in arg("pick").split(",") if i] if arg("pick") else None)
         return {**r, "design": st, "rev": rev or None}
@@ -1616,18 +1644,20 @@ def serve(what, arg, ok, real, cad, clean=None):
         if simdata.kind(f.name): return simdata.diff(a, b, cad)
         raise ValueError("two of these can't be compared here")
     if what in ("gerbers", "gercheck") and f.name.endswith(".kicad_pcb"):   # the files a board is made from, and whether they are what the board gives today
-        st = _now(f, ref, rev); r = gerber.view(rel, f, ref, rev, bool(arg("now")), D, cad, chipfile, ok, real) if what == "gerbers" else gerber.check(rel, f, ref, rev, D, cad, chipfile, ok, real)
+        st = stand(); r = gerber.view(rel, f, ref, rev, bool(arg("now")), D, cad, chipfile, ok, real) if what == "gerbers" else gerber.check(rel, f, ref, rev, D, cad, chipfile, ok, real)
         return {**r, "design": st, "rev": rev or None}
     if what == "order" and f.name.endswith(".kicad_pcb"): return gerber.order(rel, f, ref, rev, bool(arg("now")), bool(arg("save") or arg("ready")), D, cad, chipfile, ok, real)   # the files to order a board with, to download
-    if what == "gerbers" and not is_design(f.name): st = _now(f, ref, rev); return {**gerber.alone(rel, f, ref, rev, arg("in"), D, cad, chipfile, ok, real), "design": st, "rev": rev or None}
+    if what == "gerbers" and not is_design(f.name): st = stand(); return {**gerber.alone(rel, f, ref, rev, arg("in"), D, cad, chipfile, ok, real), "design": st, "rev": rev or None}
     want = {"pcb": (".kicad_pcb",), "sch": (".kicad_sch",), "checks": (".kicad_pcb", ".kicad_sch")}.get(what)
     if not want or not f.name.endswith(want): raise D.Gone("no such KiCad file")
-    st = _now(f, ref, rev); g = now()   # the state is taken before drawing: a save in the middle leaves the viewer one behind, and it asks again
+    st = stand(); g = now()   # the state is taken before drawing: a save in the middle leaves the viewer one behind, and it asks again
+    newest = f.suffix == ".kicad_sch" and not arg("own") and (st or {}).get("sheet"); own = g   # own: the schematic beside the board, asked for by name
+    if newest: g = find(lambda k: newest.get(k) or "", ok, real)[1]; g = D.at(g, "", newest["ref"]) if newest.get("ref") else g
     if what == "checks": r = cad.pcb_drc(g) if g.name.endswith(".kicad_pcb") else cad.sch_erc(g)
     elif what == "pcb":
         r = arg("have") and cad.pcb_same(g, rel, arg("have")) or keep and arg("last") and cad.pcb_last(f, ref, g, rel, arg("have")) or cad.pcb(g, rel)
         if keep and not r.get("older"): cad.drawn(f, ref, r["sha"])
-    else: r = cad.sch(g, rel)
+    else: r = cad.sch(g, rel); r = {**r, "pcb": cad.sch_board(own, rel)} if newest else r
     return {**r, "design": st, "rev": rev or None}
 
 
@@ -1714,6 +1744,7 @@ def _design(name, x, vs, mg, fam):
         except (OSError, ValueError, AttributeError): called = ""
         d["guide"] = {"path": d["path"].rpartition("/")[0] + "/" + g.name, "t": g.stat().st_mtime, "only": only, "name": called or d["name"]}
         if only: d["name"] = d["guide"]["name"]; d.pop("in", None)   # "guide" says nothing
+    if x["kind"] == "board" and (o := _sheet(x, v)): d["sheet"] = {**_open(name, {**x, "main": x["main"][:-10] + ".kicad_sch"}, o[0], mg, fam), "t": o[1], "was": o[2]}   # the newer schematic, which the schematic tab opens (_stand)
     if mg and not v["merged"]: d["gone"] = not any(o["merged"] for o in vs)   # never merged
     d["copies"] = [{**_open(name, o.get("x", x), o, mg, fam), "t": o["t"], "draft": o["draft"], "title": o["title"], **({"dir": o["dir"]} if o.get("dir") else {})} for o in vs[1:7]]; d["n_copies"] = len(vs)
     return d

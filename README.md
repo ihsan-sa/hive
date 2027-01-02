@@ -137,6 +137,8 @@ All of this came out of our own Hive. Look at the checks and the caveats as well
 - **More than 60 circuit boards,** with schematics, layouts and checks, at [the boards page](https://boards.ihsan.cc). Most have not been built yet, they are being tested and fabricated now, and they are shared as they are, with no warranty.
 - **The Hive you'd install.** Agents write, check and ship the Hive itself, its website and films included: 241 public releases between 22 October and 10 November 2026, signed since v2.3.9. Our own Hive did 6,050 agent runs in 9 days (as of 9 November); 1,815 of its 17,243 messages came from the one person running it. It runs on far more usage than one plan gives, so yours won't reach these numbers.
 
+**One you can try yourself:** we put 132 small bugs into a copy of a well-known Python library. A freshly installed Hive fixed all of them in 12 minutes, and failing tests went from 441 of 944 to 0. It was one run on our own computer, and Claude knows that library, so real bugs will likely be harder. [One command plants the same bugs](examples/repair/README.md) for your Hive, or for any other tool.
+
 More in the [showcase](https://hivelab.ca/showcase/) and in [`examples/`](examples/README.md): the first message, what the agents did, and the result.
 
 ## How you use it

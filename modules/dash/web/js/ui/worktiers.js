@@ -112,9 +112,24 @@ export function pausedTiers() {
 // ---- Settings > Work tiers ----
 // saved: runs only once the change is in (a new tier's or a rename's typed name is cleared then, not when the press starts, so a refusal
 // keeps it in the box). A second press while the first is on its way is dropped by act, and leaves the tiers as they are.
+/** A project went off or paused, and the server named other projects' conversations filed in it (r.also): they stopped too, which nobody saw for five days in
+ *  2026-12 (hive-meta R138f). Say so, and let the person keep any of them: a ticked one gets a tier of its own. from: the tier the project was in. */
+function askKeep(r, from, done) {
+  const also = [...new Map(((r && r.also) || []).map(x => [x.thread, x])).values()]; if (!also.length) return;
+  const runs = t => t && String(t.id) !== OFF && tierState(t)[0] !== "paused", to = [tiers().find(t => String(t.id) === String(from)), tiers().find(t => t.default), ...tiers()].find(runs), keep = new Set();
+  const row = x => h("label", { class: "opt" }, h("input", { type: "checkbox", name: "keep", value: x.thread, onchange: e => { if (e.target.checked) keep.add(x); else keep.delete(x); } }),
+    h("b", null, x.project), h("span", { class: "meta" }, threadTitle(x.thread) || x.thread));
+  const list = also.map(x => to ? row(x) : h("p", null, x.project));
+  confirm({ title: "Other work stops with it", ok: "Done", notice: true, body: [to ? "These jobs are filed in it too. Tick any that should keep going." : "These jobs are filed in it too.", ...list], onOk: async () => {
+    if (!keep.size) return;
+    const what = `Kept going: ${[...keep].map(x => x.project).join(", ")}.`;
+    const d = await act("tiers-keep", what, async () => { let last; for (const x of keep) last = await post("/api/work-tiers", { op: "set", what: "thread:" + x.thread, tier: String(to.id) }); return last; }, done, what);
+    if (d && d.tiers) { T.data = d; T.at = Date.now(); } done && done();
+  } });
+}
 async function change(op, body, done, what, saved) {
   T.say = null;
-  try { const r = await act("tiers-" + op, what || "Changing work tiers", () => post("/api/work-tiers", { op, ...body }), done); if (r === false) return; T.data = r; T.at = Date.now(); T.say = what ? { text: what, tone: "good" } : null; if (saved) saved(); }
+  try { const r = await act("tiers-" + op, what || "Changing work tiers", () => post("/api/work-tiers", { op, ...body }), done); if (r === false) return; T.data = r; if (op === "pause") askKeep(r, null, done); T.at = Date.now(); T.say = what ? { text: what, tone: "good" } : null; if (saved) saved(); }
   catch (e) { T.say = { text: `Nothing changed: ${e.message}`, tone: "bad" }; }
   done();
 }
@@ -149,11 +164,11 @@ async function moveMany(keys, to, done) {
   if (!todo.length) return;
   const one = todo.length === 1 ? labelOf(todo[0]) : null, what = one ? (un ? `${one} follows ${todo[0].startsWith("thread:") ? (lookA() ? "its project" : "its focus") : "the default tier"} now.` : `Moved ${one} to ${dest}.`)
     : un ? (lookA() ? `${todo.length} now follow their project or the default tier.` : `${todo.length} now follow their focus or the default tier.`) : `Moved ${todo.length} to ${dest}.`;
-  let n = 0; T.say = null;
+  let n = 0; const also = [], from = (holderOf(todo[0]) || {}).id; T.say = null;
   try {
-    const r = await act("tiers-set", one ? what : `Moving ${todo.length}`, async () => { let last; for (const k of todo) { last = await post("/api/work-tiers", un ? { op: "unset", what: k } : { op: "set", what: k, tier: to }); n++; } return last; }, done, what);
+    const r = await act("tiers-set", one ? what : `Moving ${todo.length}`, async () => { let last; for (const k of todo) { last = await post("/api/work-tiers", un ? { op: "unset", what: k } : { op: "set", what: k, tier: to }); also.push(...(last.also || [])); n++; } return last; }, done, what);
     if (r === false) return;
-    T.data = r; T.at = Date.now(); T.say = { text: what, tone: "good" }; todo.forEach(k => T.sel.delete(k));
+    T.data = r; T.at = Date.now(); T.say = { text: what, tone: "good" }; todo.forEach(k => T.sel.delete(k)); askKeep({ also }, from, done);
   } catch (e) { T.say = { text: n ? `Moved ${n} of ${todo.length}, then stopped: ${e.message}` : `Nothing changed: ${e.message}`, tone: "bad" }; loadTiers(done, true); }
   done();
 }
@@ -333,7 +348,7 @@ export function askPause(kind, id, fid, done) {
   const p = pauseOf(kind, id, fid); if (!p) return;
   const me = `${kind}:${id}`, name = keyName(me), redraw = () => done && done();
   // act logs it under "What's happening"; a refusal throws, so a dialog shows it beside its buttons and keeps itself open.
-  const run = (op, body, what) => act("tiers-" + op, what, () => post("/api/work-tiers", { op, ...body }), redraw, what).then(r => { if (r && r.tiers) { T.data = r; T.at = Date.now(); } redraw(); });
+  const run = (op, body, what) => act("tiers-" + op, what, () => post("/api/work-tiers", { op, ...body }), redraw, what).then(r => { if (r && r.tiers) { T.data = r; T.at = Date.now(); } redraw(); if (op === "pause" || op === "set") askKeep(r, p.t.id, done); });
   const now = f => f().catch(() => redraw());
   if (p.held) {
     if (p.by === "tier") {

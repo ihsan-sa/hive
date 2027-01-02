@@ -46,7 +46,8 @@
 .gd-order small{display:block;color:var(--ink-2);font-size:var(--fs-small)}.gd-order li[data-have]>div a,.gd-order li[data-have]>div span{color:var(--ink-3);text-decoration:line-through}.gd-price{font-variant-numeric:tabular-nums;text-align:right;max-width:110px}.gd-price small[data-old]{color:light-dark(#b93a17,#ff9b7d);font-weight:var(--w-med)}
 .gd-shops{margin:var(--s4) 0;padding-bottom:var(--s2);border-bottom:1px solid var(--line)}.gd-reach{margin:var(--s3) 0}.gd-reach p{margin:0}.gd-toorder.gd-goto{display:block;padding:0;min-height:44px;font-size:inherit;color:var(--ink);font-weight:var(--w-bold);text-align:left}.gd-reach ul{margin:var(--s2) 0 0;padding-left:1.2em}.gd-reach small{color:var(--ink-2);font-size:var(--fs-small)}
 .gd-stale{margin:var(--s3) 0;padding:var(--s3);border:1px solid var(--line-2);border-radius:var(--r-m)}.gd-stale p{margin:0}.gd-stale a{color:var(--ink);text-decoration:underline;text-underline-offset:2px}
-.gd-bar{display:flex;align-items:center;gap:var(--s2);padding:var(--s2) var(--s4);border-top:1px solid var(--line)}
+.gd-bar{position:relative;display:flex;align-items:center;gap:var(--s2);padding:var(--s2) var(--s4);border-top:1px solid var(--line)}
+.gd-fill{position:absolute;inset:-2px 0 auto;height:3px;background:var(--accent);transform:scaleX(0);transform-origin:left;pointer-events:none}
 .gd-mid{flex:1;min-width:0}.gd-pick{width:100%;max-width:360px;height:var(--ctl-l);border:1px solid var(--line-2);border-radius:var(--r-m);background:var(--surface);color:var(--ink);font:inherit;font-size:var(--fs-body);padding:0 8px;text-overflow:ellipsis}
 .gd-bar .btn{height:var(--ctl-l)}.gd-play .ic{display:none}
 /* On a phone Play is its picture: with the words "Reproduzir tudo" the step's name had 76 px left. */

@@ -1652,6 +1652,15 @@ def check_by_words(st, args, what="done"):
 
 def check_id(recs): return f"c{sum(1 for r in recs if r['kind'] == 'check') + 1:04d}"
 
+def say_off(thread, fid):
+    """After a thread is filed in a focus that is switched off or paused: say that it stops too, unless it has a tier of its own (hive-meta R138f)."""
+    try:
+        import tiers
+        d = tiers.load(); tid, why = tiers.tier_of(d, thread, fid, why=True)
+        if tiers.switched_off(d, tid): print(f"  {thread} stops now: {why}, and that tier is {tiers.state_text(d, tiers.tier(d, tid))}. Nothing new starts in it until the person switches it on")
+    except Exception as e: print(f"hive focus: couldn't read its tier ({type(e).__name__})", file=sys.stderr)
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(prog="hive focus", description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sp = ap.add_subparsers(dest="cmd", required=True)
@@ -1720,7 +1729,7 @@ def main(argv=None):
             print(f"{th} is in {f['id']} ({f['name']})" if f else f"{th} is in no focus (hive focus tag {th} FOCUS files it)"); return
         f = find(st, a.focus)
         if not f: sys.exit(f"hive focus tag: no focus {a.focus!r} (hive focus list)")
-        append({"kind": "tag", "thread": th, "focus": f["id"]}); print(f"{th} is in {f['id']} ({f['name']})"); return
+        append({"kind": "tag", "thread": th, "focus": f["id"]}); print(f"{th} is in {f['id']} ({f['name']})"); say_off(th, f["id"]); return
     if a.cmd == "track":
         f = find(st, a.focus)
         if not f: sys.exit(f"hive focus track: no focus {a.focus!r} (hive focus list)")

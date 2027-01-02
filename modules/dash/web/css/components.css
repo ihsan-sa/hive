@@ -876,7 +876,7 @@ a.rc-cite{text-decoration:none;font-weight:600}
 
 
 .rc-more{position:relative}
-.rc-menu{top:calc(100% + 2px);display:grid;min-width:190px}
+.rc-menu{top:calc(100% + 2px);display:grid;min-width:190px;max-height:min(70vh,520px,var(--menu-room,100vh));overflow:hidden auto}   /* --menu-room: what message.js measured. Without it the first rows were above the screen on a phone held sideways */
 .rc-menu .menu-i{white-space:nowrap}
 .rc-raw{margin:var(--s1) 0 0;padding:var(--s2) var(--s3);max-height:520px;overflow:auto;border:1px solid var(--line);border-radius:var(--r-m);background:var(--sunken);font:var(--fs-meta)/1.5 var(--mono);white-space:pre-wrap;overflow-wrap:anywhere}
 .rc-rawnote{display:flex;align-items:center;gap:var(--s2);margin-top:var(--s1);font-size:var(--fs-meta);color:var(--ink-3)}

@@ -866,7 +866,12 @@ def _netlist(f, d):
 def sch(f, rel=None):
     """A schematic for the viewer: every sheet drawn by KiCad (cached), with each sheet's parts, pins, wires, labels and nets."""
     f = Path(f); idx = _steady(lambda: _sch(f))
-    return {**idx, "pcb": _beside(rel, f.with_suffix(".kicad_pcb").name) if _siblings(f, ".kicad_pcb") else None}
+    return {**idx, "pcb": sch_board(f, rel)}
+
+
+def sch_board(f, rel):
+    """The path of the board beside a schematic, None when there is none."""
+    return _beside(rel, f.with_suffix(".kicad_pcb").name) if _siblings(f, ".kicad_pcb") else None
 
 
 SHEETS = 200   # sheets of one design shown

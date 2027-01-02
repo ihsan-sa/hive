@@ -256,6 +256,14 @@ def person_note(ps, name=""):
             "if you have it, else what you heard and what you'll do about it. Then carry on. They expect a reply within a minute, "
             "and until you post, the dash shows that thread waiting on you." + (f" Leave the one to {one} to them." if one else ""))
 
+def close_note(ps, name=""):
+    """The pages that still call open what a post of the person's here closes (core/closepages.py). Not at the door, not to a warden."""
+    if os.environ.get("HIVE_DOOR") or WARDEN.fullmatch(name or ""): return ""
+    try:
+        sys.path.insert(0, str(Path(__file__).resolve().parent)); import closepages
+        return closepages.for_posts(ps)
+    except Exception: return ""
+
 def gotcha_note(ps, name=""):
     """The person's gotchas (core/gotchas.py) that their posts here touch, and an ask to file a repeated correction. Person posts only;
     never at the person's door or to a warden (recall_note's rule)."""
@@ -575,7 +583,7 @@ def unlisten(name):
     except OSError: pass
 
 def board_msg(name, rec, ps, lead):
-    return (lead + "\n\n" + "\n\n".join(fmt(p) for p in ps) + quiet(recall_note, name, ps) + quiet(gotcha_note, ps, name) + quiet(focus_hint, ps)
+    return (lead + "\n\n" + "\n\n".join(fmt(p) for p in ps) + quiet(recall_note, name, ps) + quiet(gotcha_note, ps, name) + quiet(close_note, ps, name) + quiet(focus_hint, ps)
             + quiet(person_note, ps, name) + quiet(model_note, name, rec, ps))
 
 def listen(name, rec, payload):
@@ -1902,6 +1910,11 @@ def main():
             import walls
             if (w := walls.note(name, rec.get("at", ""), payload)): check = "\n\n".join(x for x in (check, w) if x)
         except Exception: pass
+    if event == "PostToolUse" and not os.environ.get("HIVE_DOOR"):  # a long job started with a restart of the machine scheduled within a day: say so once a run (restartahead.py)
+        try:
+            import restartahead
+            if (ra := restartahead.note(name, rec.get("at", ""), payload)): check = "\n\n".join(x for x in (check, ra) if x)
+        except Exception: pass
     if event in ("PostToolUse", "PostToolUseFailure") and not os.environ.get("HIVE_DOOR"):  # a kb note whose pattern this call matches: told once a run (shownotes.py)
         try:
             import shownotes
@@ -1962,7 +1975,7 @@ def main():
         return
     note = quiet(person_note, ps, name)
     msg = ("New on the board for you while you work (you'll get these automatically; answer with "
-           "hive post where it matters):\n\n" + "\n\n".join(fmt(p) for p in ps) + quiet(recall_note, name, ps) + quiet(gotcha_note, ps, name) + quiet(focus_hint, ps) + note + quiet(model_note, name, rec, ps))
+           "hive post where it matters):\n\n" + "\n\n".join(fmt(p) for p in ps) + quiet(recall_note, name, ps) + quiet(gotcha_note, ps, name) + quiet(close_note, ps, name) + quiet(focus_hint, ps) + note + quiet(model_note, name, rec, ps))
     if event == "Stop":
         if an: msg += "\n\n" + an
         print(json.dumps({"decision": "block", "reason": msg}))

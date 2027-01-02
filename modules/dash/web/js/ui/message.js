@@ -413,6 +413,7 @@ function placeMenu(b, menu) {
   for (const cp of document.querySelectorAll(".cp")) { const c = cp.getBoundingClientRect(); if (c.height && c.top >= r.bottom - 1 && c.left < r.right && c.right > r.left) bottom = Math.min(bottom, c.top); }
   menuUp = bottom - r.bottom < need && r.top - top > bottom - r.bottom;
   menu.dataset.side = menuSide();
+  document.documentElement.style.setProperty("--menu-room", Math.max(120, Math.round(menuUp ? r.top - top : bottom - r.bottom) - 8) + "px");   // on the root: a redraw of the chat would take it off the menu
 }
 const openMenu = (b, menu) => { b.parentNode.append(scrim(closeMenu), menu); placeMenu(b, menu); };
 addEventListener("click", e => { if (menuFor && !e.target.closest?.(".rc-more,dialog.fb")) closeMenu(); }, true);

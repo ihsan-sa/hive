@@ -1,6 +1,9 @@
 // de: the two ways to pause and a tier's usage levels (ui/worktiers.js), the words Spanish has in lang-es-tiers.js; product-test, 2026-12-17.
 // Exact English keys, as in lang-es.js; __patterns for a level's choice with its share of the week. Merged in lang.js.
 export default {
+  "Other work stops with it": "Andere Arbeit stoppt mit",
+  "These jobs are filed in it too. Tick any that should keep going.": "Diese Arbeiten sind auch dort abgelegt. Hake an, was weiterlaufen soll.",
+  "These jobs are filed in it too.": "Diese Arbeiten sind auch dort abgelegt.",
   "Take it back and choose again": "Antwort zurücknehmen und neu wählen",
   "finishing up": "kommt noch zum Ende",
   "Pause gently": "Sanft pausieren",
@@ -45,5 +48,6 @@ export default {
     [/^Saved: stops at (\d+)% of the week\.$/, "Gespeichert: stoppt bei $1 % der Woche."],
     [/^Saved: no weekly limit of its own\.$/, "Gespeichert: kein eigenes Wochenlimit."],
     [/^Nothing changed: (.+)$/, "Nichts geändert: $1"],
+    [/^Kept going: (.+)\.$/, "Läuft weiter: $1."],
   ],
 };
