@@ -42,7 +42,7 @@ jobs:
     if: contains(github.event.head_commit.message, '[keep]')
     strategy: {fail-fast: false, matrix: {kind: [new], n: [1, 2, notice]}}
     runs-on: macos-15-intel
-    timeout-minutes: 75
+    timeout-minutes: 90
     steps:
     - uses: actions/checkout@v4
     - run: bash mac-keep-test.sh ${{ matrix.kind }} ${{ matrix.n }}
