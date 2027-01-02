@@ -43,4 +43,5 @@ export default {
   "Older version of this file": "このファイルの古いバージョン",
   "Newer version of this file": "このファイルの新しいバージョン",
   "Newest version of this file.": "このファイルの最新バージョンです。",
+  "read from the merged branch": "統合済みのブランチから読み込み",
 };

@@ -472,7 +472,7 @@ function header(it, r) {
   const n = P.items.length, k = keyOf(it), src = modeOf(it) === "src", what = whatIs(it);
   const who = it.from ? (attached(it) ? S.app.guest.name(it.from) : it.from === "person" ? "you" : it.from) : null;
   const when = it.t ? stamp(it.t) : null;
-  const meta = join([what.word, fsize(it.size), it.kb && !attached(it) ? lit(it.kb.split("/").slice(0, -1).join("/")) : who ? ["from " + who, when ? [", ", when] : null] : when].filter(Boolean), " · ");   // what it is, its size, where it is or who sent it and when
+  const meta = join([what.word, fsize(it.size), it.kb && !attached(it) ? lit(it.kb.split("/").slice(0, -1).join("/")) : who ? ["from " + who, when ? [", ", when] : null] : when, it.ref ? "read from the merged branch" : null].filter(Boolean), " · ");   // what it is, its size, where it is or who sent it and when
   // A project file downloads as its raw bytes only if it's an image or PDF; otherwise as the text shown, and Open goes to Knowledge.
   // it.dl: the file's own bytes from a route that checks it (views/files.js: /api/files/get, which refuses a file holding a key).
   const dl = it.dl || (!it.kb || kbRawOk(it) ? fileHref(it) : r && r.text != null ? URL.createObjectURL(new Blob([r.text], { type: "text/plain" })) : null);
@@ -499,7 +499,7 @@ function header(it, r) {
   // falling to the page (design pass 12-11, keyboard 8).
   const was = P.head.contains(document.activeElement) ? document.activeElement : null;
   const old = P.head.querySelector(".pv-end"), end = old && old._k === k ? old
-    : Object.assign(headEnd({ open: openOf(it), link: () => mergedPdf(it) ? panelLink(panelParam(it))() : it.kb ? location.origin + location.pathname + "#knowledge/" + encodeURIComponent(it.kb) : new URL(viewHref(it), location.href).href }), { _k: k });
+    : Object.assign(headEnd({ open: openOf(it), link: () => it.ref ? panelLink(panelParam(it))() : it.kb ? location.origin + location.pathname + "#knowledge/" + encodeURIComponent(it.kb) : new URL(viewHref(it), location.href).href }), { _k: k });
   const sw = P.head.querySelector(".pv-swb"), name = sw && sw._k === k && sw.querySelector(".pv-menu:not([hidden])") ? sw : Object.assign(switcher(it), { _k: k });   // the menu under the name is kept too while it's open
   P.head.replaceChildren(
     h("div", { class: "pv-t" },
@@ -666,6 +666,7 @@ function openOf(it) {
   const page = kindOf(it.name) === "html";
   if (GUESTPV() && it.kb) return null;
   if (page) return matchMedia("(max-width:699px)").matches ? null : newTab(location.pathname + pageHref(it), { words: true });
+  if (it.ref && !mergedPdf(it)) return newTab(panelLink(panelParam(it))());   // a merged text: Knowledge reads the folder, which hasn't got it
   return it.kb && !mergedPdf(it) ? newTab(location.pathname + "#knowledge/" + encodeURIComponent(it.kb)) : newTab(viewHref(it), { rel: "noopener noreferrer" });
 }
 
@@ -735,7 +736,7 @@ async function show(k, sure) {
     const at = e && e.status === 404 ? await nearby(it, P.ctl && P.ctl.signal) : null; if (my !== P.seq || !P.root || P.list) return;
     if (at) { P.items[P.i] = at; return show(P.i, true); }
     r = { node: h("div", { class: "pv-err" }, h("p", null, tr("Couldn't show this file") + ": " + tr(String(e && e.message || e))),
-      it.kb && GUESTPV() ? null : it.kb ? h("a", { class: "btn", "data-size": "s", href: "#knowledge/" + encodeURIComponent(it.kb) }, "Open in Memory") : h("a", { class: "btn", "data-size": "s", href: fileHref(it), download: it.name }, "Download it")) };
+      it.kb && (GUESTPV() || it.ref) ? null : it.kb ? h("a", { class: "btn", "data-size": "s", href: "#knowledge/" + encodeURIComponent(it.kb) }, "Open in Memory") : h("a", { class: "btn", "data-size": "s", href: fileHref(it), download: it.name }, "Download it")) };
   }
   if (my !== P.seq || !P.root || P.list) return;
   if (own && r.node._head) {
@@ -780,7 +781,7 @@ function marks(it, r) {
   const my = P.seq;
   import("../preview/markup.js").then(m => {
     if (my !== P.seq || !P.root || P.list || P.mk) return;
-    const where = it.kb ? it.kb : it.id ? "attached to post " + it.id : it.name;
+    const where = it.kb ? it.kb + (it.ref ? " on " + it.ref : "") : it.id ? "attached to post " + it.id : it.name;
     P.mk = Object.assign(m.markup(it, th, { root: P.root, body: P.body, key: k, where }), { k, th });
     P.root.insertBefore(P.mk.bar, P.foot);
     // ink on its pages (ink/onfile.js, rung 11b): a Pencil, or the mouse with the pen on, draws on a page

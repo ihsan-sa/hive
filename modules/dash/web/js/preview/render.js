@@ -56,8 +56,8 @@ function pdfPages(it, signal) {
   return root;
 }
 async function textOf(it, signal) {
-  if (it.kb) {   // a project's file: the Knowledge API's redacted text, cut at 512 kB by the server
-    const r = await fetch(KB_API + "open?path=" + encodeURIComponent(it.kb), { cache: "no-store", signal });
+  if (it.kb) {   // a project's file: the Knowledge API's redacted text, cut at 512 kB by the server. A merged one that is in no copy here comes from its branch, by the same rules
+    const r = await fetch(it.ref && /\.(md|cir)$/i.test(it.name) ? fileHref(it) + "&text=1" : KB_API + "open?path=" + encodeURIComponent(it.kb), { cache: "no-store", signal });
     if (!r.ok) throw Object.assign(new Error(r.status === 404 ? "it isn't there any more, or isn't shown" : r.status === 403 ? "this sign-in can't read project files" : said(r.status)), { status: r.status });
     const d = await answered200(r);
     if (d.type !== "md" && d.type !== "text") return { bin: true, t: "", all: "" };
@@ -296,7 +296,7 @@ export async function render(it, { source, mode, signal } = {}) {
     case "md": {   // three ways to see a note (ui/preview.js header): as pages (the default), as flowing text, and to edit when it may be
       const r = { source: true, text, md: true, editable: tx.editable, version: tx.ver };
       if (mode === "edit" && tx.editable) return { ...r, node: (await import("./edit.js")).editor(it, tx.t, tx.ver) };
-      const base = it.kb ? it.kb.replace(/\/?[^/]*$/, "") : null;   // a note in a project: its links to files there are attachments (ui/markdown.js attach)
+      const base = it.kb && !it.ref ? it.kb.replace(/\/?[^/]*$/, "") : null;   // a note in a project: its links to files there are attachments (ui/markdown.js attach). Not a merged one's: the folder here may not have them
       if (mode === "text") return { ...r, node: wrap(h("div", { class: "pv-md" }, markdown(tx.t, null, null, { dated: true, base })), tx.cut ? cutNote() : null) };
       return { ...r, node: (await import("./paged.js")).paged(tx.t, { cut: tx.cut, base }) };
     }

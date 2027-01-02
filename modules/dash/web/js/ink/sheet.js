@@ -2148,6 +2148,7 @@ const SEEN = new Set();
  *  or the composer's ink chip appearing after the next stroke would pin the chat back to the bottom. */
 function letGo() {
   const box = document.querySelector("#main .cm-msgs"); if (!box) return;
+  box.dispatchEvent(new Event("rc-fly"));   // and on the way there the chat leaves the list alone
   let done = false; const go = () => { if (done) return; done = true; box.dispatchEvent(new Event("rc-hand")); };
   box.addEventListener("scrollend", go, { once: true }); setTimeout(go, 1200);
 }

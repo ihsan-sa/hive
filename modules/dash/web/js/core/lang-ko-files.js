@@ -43,4 +43,5 @@ export default {
   "Older version of this file": "이 파일의 이전 버전",
   "Newer version of this file": "이 파일의 더 새로운 버전",
   "Newest version of this file.": "이 파일의 최신 버전입니다.",
+  "read from the merged branch": "병합된 브랜치에서 읽음",
 };

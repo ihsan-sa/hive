@@ -3131,7 +3131,7 @@ def text(s, width=None):
 SECRET = re.compile(r"-----BEGIN [A-Z ]*PRIVATE KEY-----.*?(?:-----END [A-Z ]*PRIVATE KEY-----|\Z)"
                     r"|(?:gh[pousr]_|github_pat_|xox[abp]-|\bsk-(?:ant|or|proj|svcacct|admin)-)[\w-]+|\bsk-[A-Za-z0-9]{20,}|\bAKIA[0-9A-Z]{16}\b|\bAIza[\w-]{30,}|\b[rs]k_live_\w{8,}|\bxapp-[\w-]{8,}"
                     r"|Bearer\s+[\w.+/=-]{8,}|(?<=://)[^\s/:@\"'<>]{1,80}:[^\s/@\"'<>]{6,}(?=@)"
-                    r"|(?P<label>(?:api[_-]?key|passw(?:or)?d|secret|token)(?:\\{0,7}[\"'])?\s*[=:]\s*(?:\\{0,7}[\"'])?|--(?:api-key|password|secret|token)\s+(?:\\{0,7}[\"'])?)[\w.+/=-]{8,}", re.I | re.S)   # \\{0,7}: a quote inside JSON, escaped up to three times
+                    r"|(?P<label>(?:api[_-]?key|passw(?:or)?d|secret|token)(?:\\{0,7}[\"'])?\s*[=:]\s*(?:\\{0,7}[\"'])?|--(?:api-key|password|secret|token)(?:\s+(?:\\{0,7}[\"'])?|\\{0,7}[\"']\s*,\s*\\{0,7}[\"'](?!--)))[\w.+/=-]{8,}", re.I | re.S)   # \\{0,7}: a quote inside JSON, escaped up to three times; ["--token", "VALUE"] too, but not a list of options
 
 
 def redact(s):
@@ -12035,13 +12035,24 @@ class CodexSignIn:
         with self.lock:
             if self.proc is not proc: return
             login = self.st.get("login")
-            if self.st.get("state") == "cancelled":
-                if login != "codex":   # an added login nobody signed in to: its folder goes again, unless Codex put something in it
-                    try: (HOME / f".{login}").rmdir()
-                    except OSError: pass
-                return
+            if rc != 0 or self.st.get("state") == "cancelled": self.clear_away(login)
+            if self.st.get("state") == "cancelled": return
             self.st = {"state": "done", "login": login} if rc == 0 else {"state": "failed", "login": login, "error": "Codex's sign-in ended before it finished. Try again."}
         if rc == 0: sync_accounts()
+
+    LEFT = {"log", "log/codex-login.log", "auth.lock", "auth.json.lock"}   # what codex 0.180 itself leaves when nobody signed in
+
+    def clear_away(self, login):
+        """After a sign-in that came to nothing: an added login's folder goes if it is empty, and is put aside, as in remove(), if it holds only LEFT. Never ~/.codex."""
+        home = HOME / f".{login}"
+        if login == "codex" or home.is_symlink(): return
+        try:
+            has = {p.relative_to(home).as_posix() for p in home.rglob("*")}
+            if not has: home.rmdir()
+            elif has <= self.LEFT:
+                aside = STATE / "removed"; aside.mkdir(parents=True, exist_ok=True); aside.chmod(0o700)
+                home.rename(aside / f"{login}-{time.time_ns()}")
+        except OSError: pass
 
     def stop(self, proc):
         if proc.poll() is None:

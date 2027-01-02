@@ -1134,6 +1134,7 @@ def edit_rung(txt, words, op, arg="", date=None):
     if op == "add":
         i = pick_rung(lines, words, " x!-")
         if not arg: raise ValueError("--add-after needs the new rung's text")
+        if re.search(r"\S\s+-\s+\[[ x!-]\]\s", re.sub(r"`[^`]*`", "", arg)): raise ValueError("--add-after takes one rung at a time: this text holds two, and they would be joined into one line")
         ind = lines[i][:len(lines[i]) - len(lines[i].lstrip())]   # a nested ladder keeps its indent
         new = ind + (arg if RUNG_LINE.match(arg) else "- [ ] " + arg)
         if "check:" not in new: raise ValueError("a new rung needs a `check:`")

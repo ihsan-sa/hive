@@ -890,14 +890,16 @@ def post_upkeep(a, p, pid):
     bad = 0
     for (what, *_), r in zip([s for ss in lanes.values() for s in ss], ran):
         sys.stdout.write(r.stdout); sys.stdout.flush(); sys.stderr.write(r.stderr); sys.stderr.flush()
-        if r.returncode: bad += 1; print(f"hive post: {what} failed (exit {r.returncode}); the post {pid} is on the board, so run that step alone", file=sys.stderr, flush=True)
+        if r.returncode: bad += 1; print(f"hive post: {what} failed (exit {r.returncode}); the post {pid} is on the board, so run that step alone" + (": hive focus line " + what.split(":", 1)[0].split(None, 1)[1].strip("'\"") + (" --done" if what.startswith("--card-done") else "") + " \"Topic (#thread): text\"" if what.startswith("--card-") else ""), file=sys.stderr, flush=True)
     return bad
 
 def card_precheck(a):
     """--card-line and --card-done tried on the card before anything is posted (hive-meta, card-line refusals): 7 days of post --end
     calls to 12-14 failed 13.4 %, the card line's refusals (line over the cap, card over the cap, two Now lines sharing a topic, no
     topic) among them, each after the post was out so the line was run again alone. The lines run in order on one copy of each card,
-    as post_upkeep runs them. Returns the refusal, or None when every line would go in."""
+    as post_upkeep runs them. Returns the refusal, or None when the post can go out. A card with no room holds no post: it goes in a.card_full, the
+    step says by how much, and only the line is sent again (improve-survey, 01-02: 77 of the 131 posts refused in two days, 50 of them over by 21
+    characters or fewer, and each time the whole post was written again)."""
     cards = [(cl, "--card-line") for cl in getattr(a, "card_line", None) or []] + [(cd, "--card-done") for cd in getattr(a, "card_done", None) or []]
     if not cards: return None
     try:
@@ -912,6 +914,7 @@ def card_precheck(a):
         if not f: return f"{flag} {cl[:80]!r}: no focus {foc.strip()!r} (hive focus list)"
         cur = texts.get(f["id"], (f.get("summary") or {}).get("text") or "")
         try: texts[f["id"]] = (focus.card_done if flag == "--card-done" else focus.card_line)(cur, txt.strip())[0]
+        except focus.CardFull: a.card_full = True
         except ValueError as e: return f"{flag} {cl[:80]!r}: {e}"
     return None
 
@@ -1137,7 +1140,8 @@ def cmd_post(a):
     if getattr(a, "end", False):  # the run's last act: the hook ends the run here, with no further model call, if nothing holds the stop
         import inbox
         if inbox.has_stop_line(text):
-            if not reader_note: p["end"] = True
+            if getattr(a, "card_full", None): print("--end left off: the focus card has no room for your line yet. Send that line alone as said below, then end your turn.", flush=True)
+            elif not reader_note: p["end"] = True
         else: print("--end ignored: the post's last line must start Done:, Blocked:, Needs the person:, Waiting:, Told to stop: or Next:. The run carries on.", flush=True)
     if a.routed: p["routed"] = True
     # The person's "Interrupt" (the dash's button beside Send): the starter ends the agent's current step when it cleanly can (starter.interrupt_step),

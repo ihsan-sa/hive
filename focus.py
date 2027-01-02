@@ -329,6 +329,9 @@ def beside(text, line):
     k = topic_key(line)
     return [n for n in parse_summary(text)["now"] if k and norm(n) != norm(line) and (o := topic_key(n)) and (o[1] & k[1] or topic_near(o, k))]
 
+class CardFull(ValueError):
+    """The line is fine and the card has no room for it: hive post still sends its post, and only the line is sent again (hive card_precheck)."""
+
 def card_over(card, line):
     """What to do about a card still over MAX_SUMMARY with no older Lately line left to drop. It gives the number of characters: of 26 such
     refusals in 12-21..12-28, 16 were over by 30 or fewer, and the old "set it whole and shorter" had them rewrite the card."""
@@ -371,7 +374,7 @@ def card_line(text, line, dropped=None):
     drop = set()
     out = lambda: "\n".join(r for i, r in enumerate(rows) if i not in drop).strip()
     while len(out()) > MAX_SUMMARY and lately: drop.add(lately.pop())
-    if len(out()) > MAX_SUMMARY: raise ValueError(card_over(out(), line))
+    if len(out()) > MAX_SUMMARY: raise CardFull(card_over(out(), line))
     if dropped is not None: dropped.append(len(drop))
     return (re.sub(r"\n{3,}", "\n\n", out()) if drop else out()), how
 
@@ -398,7 +401,7 @@ def card_done(text, line):
     drop = set()
     out = lambda: "\n".join(r for i, r in enumerate(rows) if r is not None and i not in drop).strip()
     while len(out()) > MAX_SUMMARY and lately: drop.add(lately.pop())
-    if len(out()) > MAX_SUMMARY: raise ValueError(card_over(out(), line))
+    if len(out()) > MAX_SUMMARY: raise CardFull(card_over(out(), line))
     return re.sub(r"\n{3,}", "\n\n", out()), how, len(drop)
 
 def bare_lead(fid, text):
@@ -654,6 +657,22 @@ def board_posts():
         if isinstance(p, dict) and p.get("thread"): out.append(p)
     return out
 
+THREAD_KEY = re.compile(rb'"thread"\s*:\s*"([^"]*)"')
+def run_posts(name, threads=lambda posts: ()):
+    """board_posts(), cut to what the end of one run asks about: the lines that name agent `name`, and every post of the threads that
+    `threads` picks out of those, in board order. Only these lines are parsed: the whole board (120 MB) took 1.1 s at the end of every run."""
+    try: lines = BOARD.read_bytes().splitlines()
+    except OSError: return []
+    def parsed(i):
+        try: p = json.loads(lines[i].decode(errors="replace"))
+        except ValueError: return None
+        return p if isinstance(p, dict) and p.get("thread") else None
+    key = name.lower().encode()
+    got = {i: p for i, l in enumerate(lines) if key in l.lower() and (p := parsed(i))}
+    want = {str(t).encode() for t in threads(list(got.values()))}
+    if want: got.update((i, p) for i, l in enumerate(lines) if i not in got and not want.isdisjoint(THREAD_KEY.findall(l)) and (p := parsed(i)))
+    return [got[i] for i in sorted(got)]
+
 def first_posts():
     """Each thread's first post on the whole board, oldest first: what focus_finder reads (about 0.2 s for 80 MB). The starter's
     tier test read only the board's last 2000 posts, so a thread begun a few days back from a focus's thread fell to the default
@@ -806,6 +825,13 @@ def hide_asks(f):
         # 19 Nov was read: the lower bar joins 19 more, 10 of them since 1 Dec, and each of those Now lines was an ask its card listed already).
         asks = [ask_key(n) for n in parts["needs"]]
         parts["hidden"] = [i for i, t in enumerate(parts["now"]) if reads_as_ask(t) and not any(near_key(ask_key(t), n, 3) for n in asks)]   # 3: two asks of one topic share its two words ("Rug tool: pick a colour" and "Rug tool: pay the shipping")
+
+def standing(recs, whole=None):
+    """`recs` with only the newest summary of each focus: all a caller needs that reads the cards as they stand, at a quarter of state()'s time
+    (20,000 old summaries). What is counted over the old ones (how long a line has stood, an In short written inside a summary) is right
+    only for the focus `whole`, whose summaries all stay."""
+    last = {r.get("focus"): i for i, r in enumerate(recs) if r["kind"] == "summary"}
+    return [r for i, r in enumerate(recs) if r["kind"] != "summary" or r.get("focus") == whole or last[r.get("focus")] == i]
 
 def state(recs=None, pri=None, posts=None, at=None):
     """Everything resolved: {foci: [...], tags: {thread: focus}, order: [ids]}. A focus: {id, name, n?, thread?, own, aim, links, summary, checks, threads, files}."""
@@ -1448,6 +1474,13 @@ def lint(st, posts=None, only=None, waits=None, at=None):
             out.append({"focus": f["id"], "kind": "stale", "what": f"a result was posted in #{p['thread']} by {p.get('from')} after the summary", "fix": f"the agent that posts a result updates the summary in the same run: hive focus set {f['id']}"})
     return out
 
+BOARD_KINDS = ("stale", "needs nothing", "to-do off the list", "approve with no ask")   # lint's findings that hold a card against the whole board
+
+def lint_card(st, fid):
+    """lint()'s findings on one card that need nothing but the card, for the command that just wrote a line on it: reading the board for the
+    other four took 2.5 s of every card line, for notes on lines the writer hadn't touched. `hive focus set`, `hive focus lint` and the keeper's round still give those."""
+    return [i for i in lint(st, [], only=fid, waits={"open": [], "closed": []}) if i["kind"] not in BOARD_KINDS]
+
 def asked_only(thread):
     """An "Ask the Hive" conversation answers a question from the notes: it can be filed under a focus, but no work moved, so its answer owes the card nothing (ad775, 2026-11-09; R34)."""
     return str(thread).startswith("kb-ask-")
@@ -1567,13 +1600,17 @@ def test_chat(thread, posts):
     """A chat a test browser or test post opened (dash TEST_PERSON) that the person never wrote in: nothing to file or title."""
     return any(p.get("id") == thread and p.get("from") == "person-test" for p in posts) and not any(p.get("thread") == thread and p.get("from") == "person" for p in posts)
 
-def file_nudge(name, thread, since, posts=None, st=None, run_since=None):
+def ever_tagged(recs):
+    """The threads anybody ever put in a focus or took out of one."""
+    return {r.get("thread") for r in recs if r.get("kind") == "tag"}
+
+def file_nudge(name, thread, since, posts=None, st=None, run_since=None, tagged=None):
     """For the inbox hook: one line, once per conversation ever, when `name` posted in `thread` since `since` and the thread is in no
     focus (nobody ever tagged it, so the person has not put it in Misc on purpose) or still has its board id for a title. The agent
     that worked in it files it and names it at its own hand-off: no hourly tidy pass (the person, 2026-11-08, post 1108153548ec,
     time invariance). Asks are recorded in FILE_ASKED so the audit pass can see who was asked and did not. None otherwise.
     run_since: when since reaches back before this run, a thread `name` posted in only before run_since is asked about only if
-    `name` was never asked about it."""
+    `name` was never asked about it. tagged: ever_tagged(), from a caller that asks about many threads."""
     st = state() if st is None else st; posts = board_posts() if posts is None else posts
     if not any(p.get("thread") == thread and str(p.get("from", "")).lower() == name and ts(p.get("at")) >= since for p in posts): return None
     if test_chat(thread, posts): return None
@@ -1596,10 +1633,7 @@ def file_nudge(name, thread, since, posts=None, st=None, run_since=None):
         if len(mine) >= 2 or any(now() - r.get("at", 0) < REASK_S for r in mine): return None
         if any(r.get("name") != name and _still_in_asked_run(r.get("name"), r.get("at", 0)) for r in recent): return None
     except (OSError, ValueError): pass
-    tagged = False
-    try: tagged = any(r.get("kind") == "tag" and r.get("thread") == thread for r in map(json.loads, filter(str.strip, FILE.read_text().splitlines())))
-    except (OSError, ValueError): pass
-    unfiled = not tagged and focus_of(st, thread, posts) is None
+    unfiled = thread not in (ever_tagged(records()) if tagged is None else tagged) and focus_of(st, thread, posts) is None
     untitled = not _titled(thread)
     if not (unfiled or untitled): return None
     try:
@@ -1708,7 +1742,9 @@ def main(argv=None):
     argv = sys.argv[1:] if argv is None else list(argv)
     if not argv: argv = ["list"]   # bare `hive focus` lists them, as orientation's "(`hive focus`)" reads; 46 agent calls a day hit "arguments are required: cmd" (af3f2, 2026-11-20)
     a = ap.parse_args(argv)
-    st = state()
+    recs = records()
+    if a.cmd == "line": st = state(standing(recs, (find(where(recs), a.focus) or {}).get("id")))   # one card is read and written, so the other cards' old summaries stay out
+    else: st = state(recs)
     if a.cmd == "list":
         if a.json: print(json.dumps(st["foci"], default=str)); return
         for f in st["foci"]:
@@ -1868,7 +1904,7 @@ def main(argv=None):
             if a.lead:
                 ld = split_lead(a.lead)[0] or " ".join(a.lead.split())
                 ld = append({"kind": "lead", "focus": f["id"], "text": aligned(ld, text)[:LEAD_CUT]}); set_lead(f, ld["text"], ld)
-            flags = [i for i in lint(st, only=f["id"]) if i["kind"] != "stale"]
+            flags = [i for i in lint(st, only=f["id"]) if i["kind"] != "stale"] if a.lead else lint_card(st, f["id"])   # a new In short may say "Needs you": only the board knows
             was = [x.strip() for x in (sm["text"] if sm else "").splitlines() if x.strip() and x not in text.splitlines()]   # L172i: echo the change, so no show is needed to check it
             now_line = " ".join(re.sub(r"^[-*•]\s+", "", " ".join(a.text).strip()).split())   # outside the f-string: Python before 3.12 reads no backslash in its braces
             echo = "".join(f"\n  was: {x[:200]}" for x in was) + f"\n  now: - {now_line}"

@@ -4,6 +4,10 @@ Release notes are on the [releases page](https://github.com/ihsan-sa/hive/releas
 
 A release can ship several times a day. A Hive installs each one as soon as it's out; **How often to update** in Settings can slow that to about once a day. The latest is at [releases/latest](https://github.com/ihsan-sa/hive/releases/latest).
 
+## Smaller fixes, 2027-01-02
+
+- When you press a file and the chat slides to it, the chat no longer jumps back to where you were if something in it changes size on the way.
+
 ## Smaller fixes, 2027-01-01
 
 - Something on a project page that goes stale within a day or so can now come first on its to-do list. You see it even when the list is folded.

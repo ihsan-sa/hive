@@ -43,4 +43,5 @@ export default {
   "Older version of this file": "Versão mais antiga deste arquivo",
   "Newer version of this file": "Versão mais nova deste arquivo",
   "Newest version of this file.": "Versão mais recente deste arquivo.",
+  "read from the merged branch": "lido da branch mesclada",
 };
