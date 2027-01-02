@@ -48,7 +48,9 @@ if (-not $a) { Write-Host 'RESULT no install'; exit 1 }
 $base = "$a" -replace '/login.*', ''; $port = ([uri]$base).Port; Write-Host "page at $base"
 & wsl.exe --version | Select-Object -First 2 | Out-Host
 if (-not (Back 'before' 60)) { Write-Host 'RESULT the page never answered before the fault'; exit 1 }
+function Probe($w, $arg) { $c = 'echo IyBXaGF0IGEgcmVzdGFydGVkIExpbnV4IGxvb2tzIGxpa2UgdG8gdGhlIHN0YXJ0ZXI6IHRoZSBzYW1lIGJvb3QgaWQ/IHdhcyBhIHNlcnZpY2UgdG9sZCB0byBzdG9wLCBvciBqdXN0IGdvbmU/CmVjaG8gImJvb3QgaWQgJChjYXQgL3Byb2Mvc3lzL2tlcm5lbC9yYW5kb20vYm9vdF9pZCkgfCBwaWQgMSBiZWdhbiBhdCAkKGN1dCAtZCcgJyAtZjIyIC9wcm9jLzEvc3RhdCkgfCB0b2xkIHRvIHN0b3A6ICQoY2F0IC92YXIvdG1wL2dvdC10ZXJtIDI+L2Rldi9udWxsIHx8IGVjaG8gbm8pIgpybSAtZiAvdmFyL3RtcC9nb3QtdGVybQpbICIkMSIgIT0gc3RhcnQgXSB8fCBzeXN0ZW1kLXJ1biAtLXF1aWV0IC0tdW5pdCBwcm9iZS10ZXJtIHNoIC1jICd0cmFwICJkYXRlICslVCA+IC92YXIvdG1wL2dvdC10ZXJtOyBzeW5jOyBleGl0IDAiIFRFUk07IHdoaWxlIDo7IGRvIHNsZWVwIDE7IGRvbmUnCg== | base64 -d > /var/tmp/probe.sh; sh /var/tmp/probe.sh ' + $arg; Write-Host "RESULT $w | $(& wsl.exe -d Hive -u root --exec sh -c $c)" }
 Show-State 'before'
+Probe 'system before' 'start'
 Start-Sleep 70
 if ($Fault -eq 'relay') {
   $r = @(Relays); if (-not $r.Count) { Write-Host 'RESULT no wslrelay.exe to kill'; exit 1 }
@@ -66,6 +68,7 @@ if ($Fault -eq 'relay') {
 }
 $back = Back "after $Fault" 330
 Show-State 'after'
+Probe 'system after' 'start'
 Get-Content "$env:LOCALAPPDATA\Hive\bin\hive-keep.ps1.log" -ErrorAction SilentlyContinue | Out-Host
 Write-Host "RESULT inside WSL | page: $(In-Wsl)"
 if (-not $back) {
@@ -75,4 +78,6 @@ if (-not $back) {
     & wsl.exe --shutdown; $null = Back 'repair 3: all of WSL stopped, the keep loop starts it' 150 }
   Show-State 'end'
 }
+& wsl.exe --terminate Hive; Start-Sleep 3; Probe 'terminated, started at once' 'start'
+& wsl.exe --terminate Hive; Start-Sleep 75; Probe 'terminated, started after 75 s' 'start'
 exit 0

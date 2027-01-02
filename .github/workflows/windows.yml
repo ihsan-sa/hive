@@ -3,7 +3,7 @@ on: { push: { branches: [test-win-page] } }
 permissions: { contents: read }
 jobs:
   page:
-    strategy: { fail-fast: false, matrix: { fault: [relay, pause], line: [new], n: [1, 2] } }
+    strategy: { fail-fast: false, matrix: { fault: [relay], line: [new], n: [1] } }
     runs-on: windows-2025
     timeout-minutes: 30
     steps:
