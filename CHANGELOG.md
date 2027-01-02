@@ -6,7 +6,29 @@ A release can ship several times a day. A Hive installs each one as soon as it's
 
 ## Smaller fixes, 2027-01-01
 
+- In a study call, when the tutor can't read a number and asks you what it says, it now goes by what you answer. Before, it could tell you the line shows another number and call it right, though what you wrote was wrong. Numbers that sound alike, such as sixteen and sixty, it asks for once more.
+- In a study call, when the tutor asks which digit you wrote and you write it again almost the same way right over the old one, it now notices. Before, it missed about one in seven of those in our test and said nothing, or marked a right digit wrong.
+- On the new page, the start page now says in a sentence or two how the last few days went. One press shows what got done and what went slowly or wrong, and each line opens the message it comes from. It's written once a day.
+- When you cancel a Claude sign-in, the page says so at once, and Sign in works again right away. Before, the old link could stay for over a second, and a Sign in pressed in that time could do nothing.
+- In a study call, the tutor now asks first when your 1 looks like a 7. Before, it could mark a right answer wrong at once. When you write a digit again after it asked and it says the line is right, it also says the number it read, so you can correct it. If you really wrote a 7 where a 1 belongs, it mostly asks once before it marks it.
+- The start page shows the lists from your last visit, with their age, while it reads what's new. The new lists also come in faster.
+- On the whiteboard, Send always ticks your work, also right after you used Next. Before, it sometimes gave you a new problem instead.
+- A search result opens on the right line, also in a long text file. Before, the coloured bar could stand up to 21 lines too high. A new search no longer shows the old results under the new words.
+- Search for a page by what it's called, such as "ibis board page", and the chat message with its web address comes first. Before, it could stand far down the list.
+- When a side panel opens beside a chat you scrolled up in, the chat keeps its place. Words you just selected stay selected while an answer comes in.
+- On a phone, formulas on the screen are drawn first when you stop after a fast scroll. Before, a long chat with hundreds of them could show raw text for up to 3 seconds.
+- Settings no longer shows "Sign in to a site" for a moment on a Hive that doesn't have it.
+- A page with a list you tick every day (pills, water, chores) now keeps yesterday's list until 4 AM and names its day. Before, a tick made after midnight landed on a new, empty day.
+- On the new front page, a project says when each running piece of work is expected, by the time its agent gave, such as "Expected 6 am". It says so when the time has passed. If no agent gave a time, it shows none. The boards plugged into your computer are listed under Agents and usage.
+- On the new front page, a day next to a time is now your day. An agent's "00:05 UTC on 2 January" shows in Vancouver as January 1. Before, the hour was right and the day could be one too late, or one too early east of London.
+- On the new front page, more questions come with an explanation of what they are about and what each answer does. Before, one wrong detail, such as a year nobody wrote, threw the whole explanation away.
+- On the new front page, a question no longer names people or companies in its title that the agent's own message doesn't name.
+- On the new front page, a question stays under "Work waits for these" when an agent only adds newer facts and keeps waiting for you. Before, it moved down the list.
+- On the new front page, a long job that was given more time shows its new end. Before, "has until" kept the first limit, which could already have passed.
+- In a study call, when the tutor asks which digit you wrote and you write it again just as unclearly, it now mostly waits for your next line. Before, it marked most of those digits as wrong, also when they were right. If the unclear digit is in your last line, it asks you to read that line aloud. It can still mark a right one as wrong, mostly a 7 or a 6 drawn in one stroke that looks like a 1.
+- When an agent finishes a long answer, its name and time no longer cover the line you're reading. They now stay at the top of the chat from the first word.
 - In a study call, when the tutor marks a letter red and you change it, by wiping it or by writing over it, it now notices without you saying so. If you wiped it and the new letter is right, it usually says so. If you wrote over it, it asks which letter it is. Before, it mostly said nothing. An l can still be missed.
+- In a study call, when you draw a ring round a letter the tutor asked about, it now reads the letter in the ring. If it is right, it says which letter it read and that it is right. If it can't tell, or reads another letter, it asks you again. Before, it always asked again or said nothing. A very tall 0 written over a letter can still be taken for a ring. Its answer to a ring or a rewritten letter is also no longer dropped because it sounds like its question.
 - With the research module, an agent that is refused a page at a shop it can't search, such as Best Buy, is told so at once, with what does work there. Before, it could ask for page after page.
 - With the research module, an agent can now read some pages it used to give up on after 50 seconds. Those pages keep waiting for an answer that never comes, and the browser then printed nothing.
 - Agents run out of Digi-Key's 1,000 free searches a day less often. Building a board's parts list again no longer looks up every part when nothing changed in the last 6 hours. When the searches are used up, the agent is told when they come back.

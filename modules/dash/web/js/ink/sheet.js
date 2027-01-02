@@ -50,6 +50,7 @@ const plural = (n, w) => `${n} ${w}${n === 1 ? "" : "s"}`;
 // Per-sheet choices kept on this device: the paper under the ink and how the sheet sits in the chat (the person, 113021176091)
 const FOLD = "dash.ink.fold", PAPER = "dash.ink.paper", TONE = "dash.ink.tone";
 const kept = k => { try { const v = JSON.parse(localStorage.getItem(k)); return v && typeof v === "object" && !Array.isArray(v) ? v : {}; } catch (e) { return {}; } };
+const BIG = "dash.ink.big";   // th\0sid -> 1: sheets written on here while their printed problem was set bigger (Sheet.printSize)
 const folds = () => kept(FOLD), papers = () => kept(PAPER);
 export const PAPERS = [["ruled", "Ruled"], ["grid", "Grid"], ["dot", "Dots"], ["blank", "Blank"]];
 // the paper's tone: the dash's own surface, white paper even in the dark (what a printout looks like), a soft grey that is easy on
@@ -501,7 +502,7 @@ export function thumb(th, sid, { marks = null, who = null, w = 72, hgt = 48 } = 
   }
   const line = (e, d, light) => s("path", { class: "ink-sk", d, "vector-effect": "non-scaling-stroke", "data-tool": e.t === "hl" ? "hl" : null, "data-light": light ? "" : null, style: K.inkStyle(e) });
   const mb = [], gs = [];
-  if (marks) { let i = 0; for (const m of marks) { const r = markG(m, (sid || "") + i++, T.ob, find, (sh && sh.h) || 400, 0, who && th ? K.agentPen(th, who) : null); if (r) { gs.push(r.g); mb.push(r.box); } } }
+  if (marks) { let i = 0; for (const m of marks) { const r = markG(m, (sid || "") + i++, T.ob, find, (sh && sh.h) || 400, 0, who && th ? K.agentPen(th, who) : null); if (r) { gs.push(r.g); mb.push(r.box); if (r.nb) mb.push(r.nb); } } }
   const span = bs => bs.reduce((a, b) => ({ x: Math.min(a.x, b.x), y: Math.min(a.y, b.y), x1: Math.max(a.x1, b.x + b.w), y1: Math.max(a.y1, b.y + b.h) }), { x: 1e9, y: 1e9, x1: -1e9, y1: -1e9 });
   // cropped to the marks and the printed lines they sit on, unless a word one is tied to wasn't found: its stand-in sits at the top
   // left, not where the mark is, so the card keeps the whole sheet. A crop is at least NEAR units wide (release 2.3.277).
@@ -545,7 +546,7 @@ function thumbPlace(th, sid, sh) {
 /** frame: the box the sheet's units are laid on; words are looked for in root (as ink/snap.js looks), lines drawn from text. */
 function domPlace(frame, skip, root, text) {
   const C = frame.getBoundingClientRect(); if (!C.width) return null;
-  const k = W / C.width, key = Math.round(C.width) + ":" + text.textContent.length, u = R => toUnits(R, C, k);
+  const k = W / C.width, key = Math.round(C.width) + ":" + text.textContent.length + (frame.dataset.print || ""), u = R => toUnits(R, C, k);
   let c = PLACES.get(frame); if (!c || c.key !== key) PLACES.set(frame, c = { key, bars: null, found: new Map() });
   return {
     find: words => { if (!c.found.has(words)) { const R = wordsRect(root, words, skip); c.found.set(words, R ? u(R) : null); } return c.found.get(words); },
@@ -774,9 +775,21 @@ export class Sheet {
     // as readable as the problem they mark
     const z = w / (this.zoom || 1) <= 520 ? 1.44 : 1;   // the screen's width, not the zoomed sheet's
     if (z !== this.z) { this.z = z; this.svg.classList.toggle("ink-z", z > 1); this.svg.style.setProperty("--z", z); this.measured = false; }
+    this.big = w <= 520; if (this.printSize()) this.measured = false;   // the width the css sets the print by: a zoomed-in phone has the usual print
     // rows: the sheet lines (LINE units) the printed problem covers, whatever its line height at this width
-    const rows = this.p.textContent.trim() ? Math.ceil(this.p.scrollHeight * this.k / LINE - .05) : 0;
+    const rows = this.rowsNow();
     if (rows !== this.rows || !this.measured || Math.round(w) !== this.w) { this.rows = rows; this.w = Math.round(w); this.measured = true; this.figDone = false; this.paint(); }
+  }
+  rowsNow() { return this.p.textContent.trim() ? Math.ceil(this.p.scrollHeight * this.k / LINE - .05) : 0; }
+  /** A narrow screen sets the printed problem bigger (css .ink-sheet-p), and its last lines then run through work written under it
+   *  on a wider one. A sheet whose work starts above the bigger text's end keeps the problem at the size it was written under.
+   *  Work written on this screen under the bigger text keeps that (BIG). Asked again when an answer, a Send or a picture comes in, never mid-stroke, nor off the page (no height there). */
+  printSize() {
+    const key = this.big && this.th ? [this.model().layers.length, this.p.textContent.length, "md" in this.p.dataset, [...this.p.querySelectorAll("img")].filter(i => i.naturalWidth).length].join() : "";
+    if (key === this.pk || this.cur || !this.k || !this.c.clientWidth) return false; this.pk = key;
+    const was = this.c.dataset.print; delete this.c.dataset.print; const end = this.p.scrollHeight * this.k;
+    if (key && !kept(BIG)[this.th + "\0" + this.sid] && K.ownStrokes(this.th, this.sid, true).some(st => st.k !== "adj" && Array.isArray(st.p) && st.p.some(q => q[1] < end))) this.c.dataset.print = "kept";
+    return was !== this.c.dataset.print;
   }
   /** Find printed words on this sheet: their box in sheet units, or null (an @"words" anchor). */
   find(words) {
@@ -1016,6 +1029,7 @@ export class Sheet {
         }).catch(() => {});
       }
     }
+    if (this.big && this.printSize()) { this.rows = this.rowsNow(); this.figDone = false; }
     const top = this.rows * LINE, own = th ? K.ownStrokes(th, sid) : [], pend = th && Object.hasOwn(K.pend(th).sheets, sid) ? K.pend(th).sheets[sid] : null;
     // height: the rows the problem takes, the writing lines asked for, and room for everything drawn
     let H = top + (M.info.h || 6 * LINE), low = 0;
@@ -1068,7 +1082,7 @@ export class Sheet {
       // a layer is laid out again when what it keeps clear of changed: the person's ink before it, the notes before it, the width
       const nsig = notes.length + ":" + Math.round(notes.reduce((a, b) => a + b.y + b.h + b.x * .01, 0));
       const nInk = upTo(l.t);
-      const key = l.post + ":" + nth, sig = sentBefore.length + ":" + nInk + ":" + nsig + ":" + (this.k ? 1 : 0) + ":" + this.rows + ":" + (this.z || 1) + ":" + (l.code.includes("@") ? (this.w || 0) + "/" + (this.pv || 0) : "") + ":" + l.code.length;   // width matters only to marks on printed words (@"…"): every zoom step laid out every answer again
+      const key = l.post + ":" + nth, sig = sentBefore.length + ":" + nInk + ":" + nsig + ":" + (this.k ? 1 : 0) + ":" + this.rows + ":" + (this.z || 1) + (this.c.dataset.print || "") + ":" + (l.code.includes("@") ? (this.w || 0) + "/" + (this.pv || 0) : "") + ":" + l.code.length;   // width matters only to marks on printed words (@"…"): every zoom step laid out every answer again
       keep.add(key);
       let c = this.lg.get(key);
       if (!c || c.sig !== sig) {
@@ -2104,6 +2118,7 @@ export class Sheet {
     // writing near the bottom grows the paper two lines, once the pen lifts: growing under a moving pen shifted the chat as it wrote
     if (this.mode !== "focus" && Math.max(...st.p.map(q => q[1])) > this.H - LINE * 1.2) this.extra += 2 * LINE;
     K.addStroke(this.th, this.sid, st, { title: this.model().title, h: this.H });
+    if (this.big && !this.c.dataset.print && st.p.some(q => q[1] < (this.rows + 1) * LINE)) { const b = kept(BIG), key = this.th + "\0" + this.sid; if (!b[key]) try { localStorage.setItem(BIG, JSON.stringify(Object.fromEntries([...Object.entries(b).slice(-199), [key, 1]]))); } catch (e) {} }
   }
   /** Flash the sheet (its card was clicked). */
   flash() { this.el.removeAttribute("data-flash"); void this.el.offsetWidth; this.el.setAttribute("data-flash", ""); setTimeout(() => this.el.removeAttribute("data-flash"), 1600); }

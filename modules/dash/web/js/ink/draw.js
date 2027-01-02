@@ -555,14 +555,17 @@ export function flatTex(para) {
     return t.replace(TEXARG, m => m.replace(NAMED, q => q.replace(/_(.+)$/, "_{$1}")));
   }).join("");
 }
+const NUMB = /^[(=≈<>]*[-−+±]?\d(?:[\d.,]*\d)?$/, UNITW = /^(?:[pnuµμmkMG]?(?:Ω|ohms?|F|H|V|A|W|Hz|s|S|m|g|J|N|Pa|eV)|cm|ms|rad|rad\/s|m\/s|m\/s²|dB|K|°C|%|dollars?)[.,;:?!)]*$/;
 /** The words of a paragraph, a $…$ span or a {…} group kept whole. */
-function texWords(p) {
+function texWords(p, fits) {
   const out = []; let cur = "", depth = 0, dollar = false;
   for (const c of p) {
     if (c === "$" && !cur.endsWith("\\")) dollar = !dollar; else if (c === "{") depth++; else if (c === "}") depth = Math.max(0, depth - 1);
     if (/\s/.test(c) && !depth && !dollar) { if (cur) out.push(cur); cur = ""; } else cur += c;
   }
   if (cur) out.push(cur);
+  // a number and its unit stay on one line ("2 kΩ, 3 | kΩ and 5 kΩ" read as a bare 3)
+  for (let i = out.length - 1; i > 0; i--) if (NUMB.test(out[i - 1]) && UNITW.test(out[i]) && fits(out[i - 1] + " " + out[i])) out.splice(i - 1, 2, out[i - 1] + " " + out[i]);
   return out;
 }
 /** A note laid out: {lines: [plain text], rich: [{items, paths, w, asc, desc, base}], w, top, h}; base: each line's baseline
@@ -582,11 +585,11 @@ const cash = p => {
   return p.replace(/(?<!\\)\$(?=\d)/g, (d, i) => fence.has(i) ? d : "\\$");
 };
 const paras = s => unesc(grids(String(s || ""))).replace(/\\n(?![a-z])/g, "\n").replace(/\\n(?=[a-z])(?!eq|abla|u\b|otin|e\b|eg\b)/g, "\n").split("\n").map(cash);
-export function layNote(src, maxW = 660, n = NOTE, most = 4) {
+export function layNote(src, maxW = 660, n = NOTE, most = 4, fit = maxW) {
   const sp = noteW("a a", n) - noteW("aa", n), lines = [];
   for (const para of paras(src)) {
     let cur = null;
-    for (let w of texWords(flatTex(para))) {
+    for (let w of texWords(flatTex(para), q => noteW(q, n) <= fit)) {
       SUPRE.lastIndex = SUBRE.lastIndex = 0;
       // a short name with a short index (v_in, R_L, V_cc, x_n, τ_load, ω_ss) is a subscript; a longer word with an underscore is just a word
       // (the real sheets, 11 Dec: a Greek name was left out, so τ_load and ω_ss drew with a raw underscore)
@@ -608,6 +611,7 @@ export function layNote(src, maxW = 660, n = NOTE, most = 4) {
     lines.push(cur || { w: 0, asc: n * ASC, desc: n * DESC, items: [], paths: [], text: "" });
   }
   lines.length = Math.max(1, lines.findLastIndex(l => l.items.length || l.paths.length) + 1);   // no empty lines at the end
+  if (lines.length > most && fit) return layNote(src, maxW, n, most, 0);
   if (lines.length > most) { lines.length = most; const l = lines[most - 1]; l.items.push({ x: l.w, y: 0, n, s: "…" }); l.w += noteW("…", n); l.text += "…"; }
   let base = 0;
   lines.forEach((l, k) => { if (k) base += lines[k - 1].desc + l.asc + n * .13; l.base = base; });
@@ -1183,7 +1187,7 @@ export function markParts(m, seed, own = [], find = null, h = 4000, z = 1) {
       // missed one line on a phone left "(x²)'" alone under the rest
       if (L.rich.length > 1 && L.rich.length <= 4) {
         let lo = 0, hi = L.w;
-        for (let t = 0; t < 8; t++) { const mid = (lo + hi) / 2, T = layNote(m.label, mid, N, 12); if (T.rich.length === L.rich.length) { hi = T.w; L = T; } else lo = mid; }
+        for (let t = 0; t < 8; t++) { const mid = (lo + hi) / 2, T = layNote(m.label, mid, N, 12, room); if (T.rich.length === L.rich.length) { hi = T.w; L = T; } else lo = mid; }
       }
       const w = L.w;
       if (m.align === "center") x -= w / 2; else if (m.align === "right") x -= w;

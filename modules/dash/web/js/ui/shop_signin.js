@@ -150,7 +150,8 @@ export function shopsBlock(here, update, kept = false, reload = update, own = ""
 export function sitesBlock(here, update) {
   if (here == null) return null;
   if (here && !J.v && !J.loading && !J.err) loadShops(update);
-  if (J.v && J.v.any === false) return null;   // a released Hive signs in to the factory only
+  if (J.v) J.any = J.v.any !== false;
+  if (J.any === false || (here && J.any == null && !J.err)) return null;   // a released Hive signs in to the factory only; drawn once the server has said, so it never comes and goes
   const sites = (J.v && J.v.web) || [];
   const say = (text, tone) => { J.said = text ? { text, tone } : null; update(); };
   const go = (u, label) => {

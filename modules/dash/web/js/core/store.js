@@ -364,9 +364,9 @@ export async function poll() {
       applyRead(l, { offset: S.logOff, start: S.logStart, items: [] }, { offset: S.off, start: S.boardStart, items: [] }, a, null);
       return;
     }
-    // All read together, then applied in one go: S.live set with a wait before the board is ingested let a page draw "No conversations yet" while they were still on their way.
+    // The first one takes who runs as last read (?first=1): the stream brings it fresh right after. All read together, then applied in one go: S.live set with a wait before the board is ingested let a page draw "No conversations yet" while they were still on their way.
     const from = S.off, logFrom = S.logOff;
-    const [l, lg, b, a, d] = await Promise.all([named(jget("/api/live"), "agents"), named(jget("/api/log?from=" + S.logOff + (S.logOff || S.logStart != null ? "" : "&last=" + LOG_FIRST_BYTES)), "activity"), named(jget("/api/board?from=" + S.off + (S.off || S.boardStart != null ? "" : "&last=" + FIRST_BYTES)), "conversations"), jget("/api/approvals").catch(() => null), jget("/api/feedback-drafts").catch(() => null)]);
+    const [l, lg, b, a, d] = await Promise.all([named(jget("/api/live" + (from || S.live ? "" : "?first=1")), "agents"), named(jget("/api/log?from=" + S.logOff + (S.logOff || S.logStart != null ? "" : "&last=" + LOG_FIRST_BYTES)), "activity"), named(jget("/api/board?from=" + S.off + (S.off || S.boardStart != null ? "" : "&last=" + FIRST_BYTES)), "conversations"), jget("/api/approvals").catch(() => null), jget("/api/feedback-drafts").catch(() => null)]);
     // The stream can open and bring the same rows while these are on their way: then what they hold is on the page already, and applying it again drew a message twice (a7baf).
     const nb = S.off === from ? b : { offset: S.off, start: S.boardStart, items: [] }, nl = S.logOff === logFrom ? lg : { offset: S.logOff, start: S.logStart, items: [] };
     applyRead(l, nl, nb, a, d);
@@ -482,7 +482,7 @@ function drawKept(c) {
 function leaveOffline() {
   S.posts = []; S.byId = {}; S.threads = new Map(); S.ledger = S.ledger.filter(r => !r.b); S.history = false; S.offline = 0; S.off = 0; S.boardStart = null;
 }
-const mayKeep = () => !!S.app.can && S.app.can.includes("files");
+export const mayKeep = () => !!S.app.can && S.app.can.includes("files");
 let usageBusy = null, held = null;
 export async function pollUsage(force) {
   // After the first read only the session files that changed come (?since=, delta: true; ~2 MB a read otherwise). The files object

@@ -12,6 +12,7 @@ OWN_MODEL = re.compile(r'\(model\s+"?\$[{(]KIPRJMOD[)}]/([^"\s)]+)')   # one nam
 _SOLID = (".step", ".stp", ".STEP", ".STP")
 _SKIP = {"node_modules", "venv", "__pycache__", "site-packages"}   # and every folder whose name starts with a dot: one project kept 365,000 files of Python in its .envs, and the search ran out before it got to the models
 KEEP, MOST, SECS = 600, 20000, 8   # seconds a list of models is good for; folders and seconds a search may take
+LENT, OLDEST = 60, 86400   # seconds an older list does while a new one is made, and the age up to which it may
 _SHELF, _SPARE = {}, {}
 Part = namedtuple("Part", "name no kind shows flat pads")   # a footprint: its name, its part's LCSC number, the letters of its reference (R, C), the models it names and shows, whether it stays bare when there is no model for it, and its pads {(number, x, y)} as seen from the part's own side
 NONE = {}, {}   # what spare() gives where there is no such folder
@@ -55,7 +56,20 @@ def shelf_old(top): return time.monotonic() - _SHELF.get(top, (-1e9,))[0] >= KEE
 def shelve(top, out, cut):
     """Keep the list OUT for TOP. CUT: the search for it was cut short."""
     if cut: out = {**out, **_SHELF.get(top, (0, {}))[1]}
-    _SHELF[top] = time.monotonic(), out; return out
+    _SHELF[top] = time.monotonic(), out, time.time(); return out
+
+
+def shelf_lent(top, out=None, at=0.0):
+    """Let the list for TOP that is over KEEP seconds old do for LENT more, without what is gone from the disk, while a new one is made behind it. OUT, made AT: one kept on the disk, when
+    none is known here. Whether there was one to lend: not one over OLDEST seconds old, which is made anew while the page waits."""
+    if top in _SHELF: _, out, at = _SHELF[top]
+    if out is None or not 0 <= time.time() - at < OLDEST: return False
+    _SHELF[top] = time.monotonic() - KEEP + LENT, {k: v for k, v in out.items() if os.path.exists(v)}, at; return True
+
+
+def shelf_kept(top):
+    """(the list for TOP, when it was made), to keep on the disk. None: there is none."""
+    return _SHELF[top][1:] if top in _SHELF else None
 
 
 def walk(top):
@@ -291,13 +305,17 @@ def pack(t):
     """What the text T of a board says, as JSON can hold it. Each kind of part once."""
     kinds, at = {}, [(a, z, p, shows) for a, z, p, shows in parts(t)]
     rows = [(a, z, kinds.setdefault(p, len(kinds)), shows) for a, z, p, shows in at]
-    return {"mark": mark(t), "own": sorted(set(OWN_MODEL.findall(t))), "kinds": [[*p[:5], sorted(p.pads)] for p in kinds], "at": rows}
+    return {"mark": mark(t), "own": sorted(set(OWN_MODEL.findall(t))), "kinds": pack_kinds(kinds), "at": rows}
 
 
 def unpack(d):
     """(mark, names of its own models, what parts() gives)."""
-    kinds = [Part(name, no, kind, None if shows is None else tuple(shows), flat, frozenset(map(tuple, pads))) for name, no, kind, shows, flat, pads in d["kinds"]]
+    kinds = unpack_kinds(d["kinds"])
     return d["mark"], set(d["own"]), [(a, z, kinds[i], [tuple(s) for s in shows]) for a, z, i, shows in d["at"]]
+
+
+def pack_kinds(ps): return [[*p[:5], sorted(p.pads)] for p in ps]
+def unpack_kinds(l): return [Part(name, no, kind, None if shows is None else tuple(shows), flat, frozenset(map(tuple, pads))) for name, no, kind, shows, flat, pads in l]
 
 
 def pack_spare(top):

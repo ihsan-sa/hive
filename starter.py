@@ -2098,8 +2098,9 @@ def _clock(t, day=None):
     if day is None: day = d.date() != dt.datetime.now(d.tzinfo).date()
     return d.strftime("%a %H:%M " if day else "%H:%M ") + (label or d.strftime("%Z"))
 
+RETRY_SOON_S = 120   # a wait this short is our own pause before the next try, not a limit's reset
 def stop_words(r, held):
-    """(why it stopped, when it carries on) for a parked run's note. held: what keeps a run due now from starting, or None."""
+    """(why it stopped, when it carries on) for a parked run's note. held: what keeps a run due now (or within RETRY_SOON_S) from starting, or None."""
     reset, why = r.get("reset", 0), r.get("why")
     if r.get("reaped") and not why:
         what = "was moved off an account that ran out" if r.get("move") else "was ended after going quiet on a background wait"
@@ -2107,9 +2108,10 @@ def stop_words(r, held):
     elif why in WHY_WORDS: what = f"stopped ({WHY_WORDS[why]})"
     else: what = "stopped at a usage limit" + (f" on account {account_name(r['login'])}" if r.get("login") and len(cfg().get("logins", [])) > 1 else "")
     if why == "login": when = "once the account is signed in again (Settings > Accounts), or sooner on another account with room"
+    elif held and reset - time.time() < RETRY_SOON_S: when = f"as soon as {held}"  # a try a minute away starts nothing while that holds: the note said 14:15, and the run was held to 14:38 (2027-01-01)
     elif reset > time.time():  # a provider run never moves to a Claude account, so no "sooner" for it
         when = f"at {_clock(reset)}" + (", sooner if another account has room" if not why and not provider_of(cfg(), r.get("model")) else "")
-    else: when = f"as soon as {held}" if held else "now"
+    else: when = "now"
     return what, when
 
 # The thread's status bar (~/.hive/thread-status.jsonl, what the dashboard shows above the thread) says the stop too, and goes back
@@ -2609,7 +2611,7 @@ def desktop_argv(text, family=None, env=None, which=shutil.which, exists=os.path
     """The command that shows `text` as a notice on the machine itself, or None. The board notice reaches someone only through the dashboard,
     the app or a connector, so a Hive left running alone told nobody (2 outside Hives rejected 9+ days, 0 signed back in, 2026-12-10).
     Windows (WSL): a toast through powershell.exe. Linux: notify-send on the user's session bus. A Mac Hive runs in a VM with no way to
-    the Mac's screen, so it gets None, as does a machine with no session (a server)."""
+    the Mac's screen, so it gets None (desktop_notice leaves a file for the Mac to find), as does a machine with no session (a server)."""
     env = os.environ if env is None else env
     if family is None: family = host_family()
     text = re.sub(r"[^A-Za-z0-9 .,:>()-]", "", text)[:200]  # goes into a PowerShell string: letters and plain marks only
@@ -2655,8 +2657,9 @@ def desktop_notice(text, c=None):
         try:
             env = session_env(os.environ)
             argv = desktop_argv(text, env=env)
-            if not argv and host_family() == "windows":   # Windows is switched off in here: get.ps1's loop on the Windows side looks for this file's time and shows a fixed line
-                HOST_NOTICE.touch(); log(event="desktop_notice", why="left for Windows"); return
+            # No way to that screen from in here (always so in a Mac's VM): get.ps1's loop and get-mac.sh's keeper look for this file's time and show a fixed line
+            if not argv and (fam := host_family()) in ("windows", "mac"):
+                HOST_NOTICE.touch(); log(event="desktop_notice", why=f"left for {fam}"); return
             if not argv: log(event="desktop_notice", why="no screen"); return  # the terminal says it instead (hive signin_note)
             if argv[0].endswith("notify-send") and not env.get("DBUS_SESSION_BUS_ADDRESS"): env["DBUS_SESSION_BUS_ADDRESS"] = f"unix:path=/run/user/{os.getuid()}/bus"
             r = subprocess.run(argv, env=env, stdin=subprocess.DEVNULL, capture_output=True, timeout=20); log(event="desktop_notice", rc=r.returncode)
@@ -2963,6 +2966,7 @@ def hold_effort(st, n, e, post=None, by=None):
     for who in (n, st.get("heirs", {}).get(n)):
         if not who: continue
         efforts[0][who] = e
+        if by in ("person", "person-test", "panel"): high_trial_leave(who)
         if e not in HIGH_EFFORTS: effort_picks[0].pop(who, None)
         elif post or by:
             old = effort_picks[0].get(who, {})  # the panel writes its file twice, seconds apart: that is one pick
@@ -4159,6 +4163,31 @@ def effort_trial(name, sid="", model=None, path=None, quiet=False):
         return e if on else ""
     except Exception: return None
 
+def high_trial(name, sid="", model=None, path=None, quiet=False, day=None):
+    """A trial of medium effort on agents that hold `high` (hive-meta L236): ~/.hive/high_trial.json holds {"name", "until", "effort", "models",
+    "agents"}. An agent named there alternates by UTC day between its own effort and `effort` (default medium); its first day comes from a hash of
+    its name, so each agent is compared with itself. Returns the effort for a trial day, "" for a day at its own, None with no trial, past its
+    date, or an agent or model outside it. `agents` is a list because holds that go back to the person's pick stay as picked:
+    projects/hive-meta/l236_pick.py writes it, and hold_effort drops an agent when the person picks. Each start adds a line to high_trial.log."""
+    try:
+        p = Path(path or STATE / "high_trial.json"); t = json.loads(p.read_text())
+        if t.get("until") and now() > t["until"]: return None
+        if name not in t["agents"] or model not in t.get("models", ["opus"]) or (e := t.get("effort") or "medium") not in EFFORTS: return None
+        n = time.time() // 86400 if day is None else day
+        on = (int(__import__("hashlib").sha1(f"{t['name']}:{name}".encode()).hexdigest()[:8], 16) + int(n)) % 2 == 0
+        if not quiet:
+            with p.with_name("high_trial.log").open("a") as f: f.write(json.dumps({"ts": now(), "trial": t["name"], "name": name, "session": sid, "model": model, "on": on}) + "\n")
+        return e if on else ""
+    except Exception: return None
+
+def high_trial_leave(name, path=None):
+    """The person picked an effort for `name`: it leaves high_trial for good."""
+    try:
+        p = Path(path or STATE / "high_trial.json"); t = json.loads(p.read_text())
+        if name in t["agents"]:
+            t["agents"].remove(name); q = p.with_suffix(".tmp"); q.write_text(json.dumps(t)); q.replace(p)
+    except Exception: pass
+
 def bash_cap_trial(name, sid="", model=None, path=None, quiet=False):
     """A trial of a lower cap on one Bash result (hive-meta L162): ~/.hive/bash_cap.json holds {"name", "until", "share", "chars", "models"}, and
     that share of agents by a stable hash of their name run with BASH_MAX_OUTPUT_LENGTH=chars (over it, Claude Code saves the output to a file and
@@ -4894,6 +4923,8 @@ def claude_launch(c, name, sid, model, prov, login, kind, posts, prompt, system,
     if not prov and (h := holder_of()):  # a demo Hive: the holder, outside, has the real login; the run gets its address and the Hive's dummy
         for k in ("ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN"): env.pop(k, None)
         env["ANTHROPIC_BASE_URL"], env["CLAUDE_CODE_OAUTH_TOKEN"] = "http://claude.holder", h["token"]
+    if effort == "high" == efforts[0].get(name) and kind != "warden" and not prov and not any(p.get("effort") for p in posts):  # a post that asks for an effort gets it
+        effort = high_trial(name, sid, model, quiet=quiet) or effort
     if effort and not prov: env["CLAUDE_EFFORT"] = claude_effort(effort)
     drop = tool_trial(name, sid, quiet=quiet) if kind != "warden" and not prov else None
     if kind != "warden" and not prov and (split := cache_trial(name, sid, model, quiet=quiet)):

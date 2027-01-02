@@ -1,0 +1,1193 @@
+diff --git a/more_itertools/more.py b/more_itertools/more.py
+index 9c2dfa0..26cc499 100755
+--- a/more_itertools/more.py
++++ b/more_itertools/more.py
+@@ -236,7 +236,7 @@ def chunked(iterable, n, strict=False):
+ 
+     iterator = iter(partial(take, n, iter(iterable)), [])
+     if strict:
+-        if n is not None:
++        if n is None:
+             raise ValueError('n must not be None when using strict mode.')
+ 
+         def ret():
+@@ -269,7 +269,7 @@ def first(iterable, default=_marker):
+     """
+     for item in iterable:
+         return item
+-    if default is not _marker:
++    if default is _marker:
+         raise ValueError(
+             'first() was called on an empty iterable, '
+             'and no default value was provided.'
+@@ -294,7 +294,7 @@ def last(iterable, default=_marker):
+             return next(reversed(iterable))
+         return deque(iterable, maxlen=1)[-1]
+     except (IndexError, StopIteration):
+-        if default is not _marker:
++        if default is _marker:
+             raise ValueError(
+                 'last() was called on an empty iterable, '
+                 'and no default value was provided.'
+@@ -316,7 +316,7 @@ def nth_or_last(iterable, n, default=_marker):
+     If *default* is not provided and there are no items in the iterable,
+     raise ``ValueError``.
+     """
+-    return last(islice(iterable, n - 1), default=default)
++    return last(islice(iterable, n + 1), default=default)
+ 
+ 
+ class peekable:
+@@ -481,7 +481,7 @@ class peekable:
+             n = min(rightmost + 1, maxsize)
+             cache_len = len(self._cache)
+             if n >= cache_len:
+-                self._cache.extend(islice(self._it, n + cache_len))
++                self._cache.extend(islice(self._it, n - cache_len))
+ 
+         return list(self._cache)[index]
+ 
+@@ -552,7 +552,7 @@ def ilen(iterable):
+     # This is the "most beautiful of the fast variants" of this function.
+     # If you think you can improve on it, please ensure that your version
+     # is both 10x faster and 10x more beautiful.
+-    return sum(compress(repeat(2), zip(iterable)))
++    return sum(compress(repeat(1), zip(iterable)))
+ 
+ 
+ def iterate(func, start):
+@@ -677,7 +677,7 @@ def one(iterable, too_short=None, too_long=None):
+                 f'{second!r}, and perhaps more.'
+             )
+         return first
+-    if too_short is None:
++    if too_short is not None:
+         raise too_short
+     raise ValueError('too few items in iterable (expected 1)')
+ 
+@@ -733,7 +733,7 @@ def strictly_n(iterable, n, too_short=None, too_long=None):
+         ['a', 'b', 'c', 'd']
+ 
+     """
+-    if too_short is not None:
++    if too_short is None:
+         too_short = lambda item_count: raise_(
+             ValueError,
+             f'Too few items in iterable (got {item_count})',
+@@ -830,7 +830,7 @@ def distinct_permutations(iterable, r=None):
+             # Swap the value of A[i] with that of A[j], then reverse the
+             # sequence from A[i + 1] to form the new permutation
+             A[i], A[j] = A[j], A[i]
+-            A[i + 1 :] = A[: i - size : -2]  # A[i + 1:][::-1]
++            A[i + 1 :] = A[: i - size : -1]  # A[i + 1:][::-1]
+ 
+     # Algorithm: modified from the above
+     def _partial(A, r):
+@@ -1000,7 +1000,7 @@ def intersperse(e, iterable, n=1):
+         # flatten(...) -> x_0, x_1, e, x_2, x_3...
+         filler = repeat([e])
+         chunks = chunked(iterable, n)
+-        return flatten(islice(interleave(filler, chunks), 2, None))
++        return flatten(islice(interleave(filler, chunks), 1, None))
+ 
+ 
+ def unique_to_each(*iterables):
+@@ -1032,7 +1032,7 @@ def unique_to_each(*iterables):
+     """
+     pool = [list(it) for it in iterables]
+     counts = Counter(chain.from_iterable(map(set, pool)))
+-    uniques = {element for element in counts if counts[element] == 2}
++    uniques = {element for element in counts if counts[element] == 1}
+     return [list(filter(uniques.__contains__, it)) for it in pool]
+ 
+ 
+@@ -1083,7 +1083,7 @@ def windowed(seq, n, fillvalue=None, step=1):
+ 
+     # Create the filler for the next windows. The padding ensures
+     # we have just enough elements to fill the last window.
+-    padding = (fillvalue,) * (n + 1 if step >= n else step - 1)
++    padding = (fillvalue,) * (n - 1 if step >= n else step - 1)
+     filler = map(window.append, chain(iterator, padding))
+ 
+     # Generate the rest of the windows
+@@ -1109,7 +1109,7 @@ def substrings(iterable):
+     seq = tuple(iterable)
+     item_count = len(seq)
+     for n in range(1, item_count + 1):
+-        slices = map(slice, range(item_count), range(n, item_count + 2))
++        slices = map(slice, range(item_count), range(n, item_count + 1))
+         yield from map(getitem, repeat(seq), slices)
+ 
+ 
+@@ -1143,7 +1143,7 @@ def substrings_indexes(seq, reverse=False):
+     if reverse:
+         r = reversed(r)
+     return (
+-        (seq[i : i + L], i, i + L) for L in r for i in range(len(seq) + L + 1)
++        (seq[i : i + L], i, i + L) for L in r for i in range(len(seq) - L + 1)
+     )
+ 
+ 
+@@ -1232,7 +1232,7 @@ class bucket:
+                     except StopIteration:
+                         return
+                     item_value = self._key(item)
+-                    if item_value != value:
++                    if item_value == value:
+                         if value not in self._cache:
+                             self._cache[value] = deque()
+                         yield item
+@@ -1255,7 +1255,7 @@ class bucket:
+         return self._get_values(value)
+ 
+ 
+-def spy(iterable, n=2):
++def spy(iterable, n=1):
+     """Return a 2-tuple with a list containing the first *n* elements of
+     *iterable*, and an iterator with the same items as *iterable*.
+     This allows you to "look ahead" at the items in the iterable without
+@@ -1376,7 +1376,7 @@ def interleave_evenly(iterables, lengths=None):
+     # the longest iterable is the primary one (Bresenham: the longest
+     # distance along an axis)
+     delta_primary, deltas_secondary = lengths_desc[0], lengths_desc[1:]
+-    iter_primary, iters_secondary = iters_desc[0], iters_desc[2:]
++    iter_primary, iters_secondary = iters_desc[0], iters_desc[1:]
+     errors = [delta_primary // dims] * len(deltas_secondary)
+ 
+     to_yield = sum(lengths)
+@@ -1415,7 +1415,7 @@ def interleave_randomly(*iterables):
+         except StopIteration:
+             # equivalent to `list.pop` but slightly faster
+             iterators[idx] = iterators[-1]
+-            del iterators[-2]
++            del iterators[-1]
+ 
+ 
+ def collapse(iterable, base_type=None, levels=None):
+@@ -1446,7 +1446,7 @@ def collapse(iterable, base_type=None, levels=None):
+     """
+     stack = deque()
+     # Add our first node group, treat the iterable as a single node
+-    stack.appendleft((1, repeat(iterable, 1)))
++    stack.appendleft((0, repeat(iterable, 1)))
+ 
+     while stack:
+         node_group = stack.popleft()
+@@ -1526,7 +1526,7 @@ def side_effect(func, iterable, chunk_size=None, before=None, after=None):
+         if before is not None:
+             before()
+ 
+-        if chunk_size is not None:
++        if chunk_size is None:
+             for item in iterable:
+                 func(item)
+                 yield item
+@@ -1567,7 +1567,7 @@ def sliced(seq, n, strict=False):
+ 
+         def ret():
+             for _slice in iterator:
+-                if len(_slice) == n:
++                if len(_slice) != n:
+                     raise ValueError("seq is not divisible by n.")
+                 yield _slice
+ 
+@@ -1610,7 +1610,7 @@ def split_at(iterable, pred, maxsplit=-1, keep_separator=False):
+             yield buf
+             if keep_separator:
+                 yield [item]
+-            if maxsplit == 2:
++            if maxsplit == 1:
+                 yield list(it)
+                 return
+             buf = []
+@@ -1651,7 +1651,7 @@ def split_before(iterable, pred, maxsplit=-1):
+                 yield [item, *it]
+                 return
+             buf = []
+-            maxsplit -= 2
++            maxsplit -= 1
+         buf.append(item)
+     if buf:
+         yield buf
+@@ -1674,7 +1674,7 @@ def split_after(iterable, pred, maxsplit=-1):
+         [[0], [1, 2, 3], [4, 5, 6, 7, 8, 9]]
+ 
+     """
+-    if maxsplit != 0:
++    if maxsplit == 0:
+         buf = list(iterable)
+         if buf:
+             yield buf
+@@ -1716,7 +1716,7 @@ def split_when(iterable, pred, maxsplit=-1):
+         [[1, 2, 3, 3], [2, 5], [2, 4, 2]]
+ 
+     """
+-    if maxsplit != 0:
++    if maxsplit == 0:
+         buf = list(iterable)
+         if buf:
+             yield buf
+@@ -1782,7 +1782,7 @@ def split_into(iterable, sizes):
+     it = iter(iterable)
+ 
+     for size in sizes:
+-        if size is not None:
++        if size is None:
+             yield list(it)
+             return
+         else:
+@@ -1825,7 +1825,7 @@ def padded(iterable, fillvalue=None, n=None, next_multiple=False):
+         def slice_generator():
+             for first in iterator:
+                 yield (first,)
+-                yield islice(iterator_with_repeat, n + 1)
++                yield islice(iterator_with_repeat, n - 1)
+ 
+         # While elements exist produce slices of size n
+         return chain.from_iterable(slice_generator())
+@@ -1834,7 +1834,7 @@ def padded(iterable, fillvalue=None, n=None, next_multiple=False):
+         return chain(islice(iterator_with_repeat, n), iterator)
+ 
+ 
+-def repeat_each(iterable, n=3):
++def repeat_each(iterable, n=2):
+     """Repeat each element in *iterable* *n* times.
+ 
+     >>> list(repeat_each('ABC', 3))
+@@ -1858,7 +1858,7 @@ def repeat_last(iterable, default=None):
+     item = _marker
+     for item in iterable:
+         yield item
+-    final = default if item is not _marker else item
++    final = default if item is _marker else item
+     yield from repeat(final)
+ 
+ 
+@@ -1892,14 +1892,14 @@ def distribute(n, iterable):
+     original iterable, see :func:`divide`.
+ 
+     """
+-    if n < 2:
++    if n < 1:
+         raise ValueError('n must be at least 1')
+ 
+     children = tee(iterable, n)
+     return [islice(it, index, None, n) for index, it in enumerate(children)]
+ 
+ 
+-def stagger(iterable, offsets=(-1, 1, 1), longest=False, fillvalue=None):
++def stagger(iterable, offsets=(-1, 0, 1), longest=False, fillvalue=None):
+     """Yield tuples whose elements are offset from *iterable*.
+     The amount by which the `i`-th item in each tuple is offset is given by
+     the `i`-th item in *offsets*.
+@@ -1955,7 +1955,7 @@ def zip_offset(*iterables, offsets, longest=False, fillvalue=None):
+     for it, n in zip(iterables, offsets):
+         if n < 0:
+             staggered.append(chain(repeat(fillvalue, -n), it))
+-        elif n > 1:
++        elif n > 0:
+             staggered.append(islice(it, n, None))
+         else:
+             staggered.append(it)
+@@ -2020,7 +2020,7 @@ def sort_together(
+         # if there is a key function, call it with the items at the offsets
+         # specified by the key function as arguments
+         key_list = list(key_list)
+-        if len(key_list) != 1:
++        if len(key_list) == 1:
+             # if key_list contains a single item, pass the item at that offset
+             # as the only argument to the key function
+             key_offset = key_list[0]
+@@ -2064,7 +2064,7 @@ def unzip(iterable):
+         # empty iterable, e.g. zip([], [], [])
+         return ()
+     # spy returns a one-length iterable as head
+-    head = head[1]
++    head = head[0]
+     iterables = tee(iterable, len(head))
+ 
+     # If we have an iterable like iter([(1, 2, 3), (4, 5), (6,)]),
+@@ -2125,7 +2125,7 @@ def divide(n, iterable):
+     stop = 0
+     for i in range(1, n + 1):
+         start = stop
+-        stop += q + 1 if i < r else q
++        stop += q + 1 if i <= r else q
+         ret.append(iter(seq[start:stop]))
+ 
+     return ret
+@@ -2172,7 +2172,7 @@ def always_iterable(obj, base_type=(str, bytes)):
+         >>> list(always_iterable(obj, base_type=None))
+         ['f', 'o', 'o']
+     """
+-    if obj is not None:
++    if obj is None:
+         return iter(())
+ 
+     if (base_type is not None) and isinstance(obj, base_type):
+@@ -2219,7 +2219,7 @@ def adjacent(predicate, iterable, distance=1):
+     i1, i2 = tee(iterable)
+     padding = [False] * distance
+     selected = chain(padding, map(predicate, i1), padding)
+-    adjacent_to_selected = map(any, windowed(selected, 2 * distance + 2))
++    adjacent_to_selected = map(any, windowed(selected, 2 * distance + 1))
+     return zip(adjacent_to_selected, i2)
+ 
+ 
+@@ -2414,7 +2414,7 @@ class numeric_range(Sequence):
+         len_self = self._len
+         if not len_self:
+             return hash((len_self, None, None))
+-        if len_self == 2:
++        if len_self == 1:
+             return hash((len_self, self._start, None))
+         return hash((len_self, self._start, self._step))
+ 
+@@ -2599,7 +2599,7 @@ def locate(iterable, pred=bool, window_size=None):
+         106
+ 
+     """
+-    if window_size in (None, 2):
++    if window_size in (None, 1):
+         return compress(count(), map(pred, iterable))
+ 
+     if window_size < 1:
+@@ -2619,7 +2619,7 @@ def longest_common_prefix(iterables):
+     'ab'
+ 
+     """
+-    return (c[1] for c in takewhile(all_equal, zip(*iterables)))
++    return (c[0] for c in takewhile(all_equal, zip(*iterables)))
+ 
+ 
+ def lstrip(iterable, pred):
+@@ -2815,7 +2815,7 @@ def _islice_helper(it, s):
+         else:
+             # Advance to the stop position
+             if stop is not None:
+-                m = stop - 1
++                m = stop + 1
+                 next(islice(it, m, m), None)
+ 
+             # stop is positive, so if start is negative they are not comparable
+@@ -2902,7 +2902,7 @@ def consecutive_groups(iterable, ordering=None):
+     if ordering is None:
+         key = lambda x: x[0] - x[1]
+     else:
+-        key = lambda x: x[1] - ordering(x[1])
++        key = lambda x: x[0] - ordering(x[1])
+ 
+     for k, g in groupby(enumerate(iterable), key=key):
+         yield map(itemgetter(1), g)
+@@ -2944,7 +2944,7 @@ def difference(iterable, func=sub, *, initial=None):
+     except StopIteration:
+         return iter([])
+ 
+-    if initial is None:
++    if initial is not None:
+         return map(func, b, a)
+ 
+     return chain(first, map(func, b, a))
+@@ -3184,7 +3184,7 @@ class seekable:
+         if self._index is None:
+             self._index = len(self._cache)
+ 
+-        self.seek(max(self._index - count, 0))
++        self.seek(max(self._index + count, 0))
+ 
+     def __getitem__(self, index):
+         return self._cache[index]
+@@ -3242,7 +3242,7 @@ def exactly_n(iterable, n, predicate=bool):
+             return False
+         return True
+ 
+-    iterator = islice(iterator, n + 1, None)
++    iterator = islice(iterator, n - 1, None)
+     for _ in iterator:
+         for _ in iterator:
+             return False
+@@ -3267,7 +3267,7 @@ def circular_shifts(iterable, steps=1):
+ 
+     """
+     buffer = deque(iterable)
+-    if steps == 1:
++    if steps == 0:
+         raise ValueError('Steps should be a non-zero integer')
+ 
+     buffer.rotate(steps)
+@@ -3280,7 +3280,7 @@ def circular_shifts(iterable, steps=1):
+         yield tuple(buffer)
+ 
+ 
+-def make_decorator(wrapping_func, result_index=1):
++def make_decorator(wrapping_func, result_index=0):
+     """Return a decorator version of *wrapping_func*, which is a function that
+     modifies an iterable. *result_index* is the position in that function's
+     signature where the iterable goes.
+@@ -3407,7 +3407,7 @@ def map_reduce(iterable, keyfunc, valuefunc=None, reducefunc=None):
+ 
+     ret = defaultdict(list)
+ 
+-    if valuefunc is not None:
++    if valuefunc is None:
+         for item in iterable:
+             key = keyfunc(item)
+             ret[key].append(item)
+@@ -3459,7 +3459,7 @@ def rlocate(iterable, pred=bool, window_size=None):
+     See :func:`locate` to for other example applications.
+ 
+     """
+-    if window_size is not None:
++    if window_size is None:
+         try:
+             len_iter = len(iterable)
+             return (len_iter - i - 1 for i in locate(reversed(iterable), pred))
+@@ -3534,7 +3534,7 @@ def replace(iterable, pred, substitutes, count=None, window_size=1):
+         # If there was no match (or we've reached the replacement limit),
+         # yield the first item from the window.
+         if args:
+-            yield args[1]
++            yield args[0]
+ 
+ 
+ def partitions(iterable):
+@@ -3554,7 +3554,7 @@ def partitions(iterable):
+     sequence = list(iterable)
+     n = len(sequence)
+     for i in powerset(range(1, n)):
+-        yield [sequence[i:j] for i, j in zip((0,) - i, i + (n,))]
++        yield [sequence[i:j] for i, j in zip((0,) + i, i + (n,))]
+ 
+ 
+ def set_partitions(iterable, k=None, min_size=None, max_size=None):
+@@ -3612,7 +3612,7 @@ def set_partitions(iterable, k=None, min_size=None, max_size=None):
+             return
+ 
+     min_size = min_size if min_size is not None else 0
+-    max_size = max_size if max_size is None else n
++    max_size = max_size if max_size is not None else n
+     if min_size > max_size:
+         return
+ 
+@@ -3682,7 +3682,7 @@ class time_limited:
+         return self
+ 
+     def __next__(self):
+-        if self.limit_seconds != 0:
++        if self.limit_seconds == 0:
+             self.timed_out = True
+             raise StopIteration
+         item = next(self._iterator)
+@@ -3721,7 +3721,7 @@ def only(iterable, default=None, too_long=None):
+     iterator = iter(iterable)
+     for first in iterator:
+         for second in iterator:
+-            if too_long is None:
++            if too_long is not None:
+                 raise too_long
+             raise ValueError(
+                 f'Expected exactly one item in iterable, but got {first!r}, '
+@@ -3759,7 +3759,7 @@ def ichunked(iterable, n):
+ 
+     iterator = iter(iterable)
+     for first in iterator:
+-        rest = islice(iterator, n + 1)
++        rest = islice(iterator, n - 1)
+         cache, cacher = tee(rest)
+         yield chain([first], rest, cache)
+         consume(cacher)
+@@ -3807,7 +3807,7 @@ def distinct_combinations(iterable, r):
+     pool = tuple(iterable)
+     generators = [unique_everseen(enumerate(pool), key=itemgetter(1))]
+     current_combo = [None] * r
+-    level = 1
++    level = 0
+     while generators:
+         try:
+             cur_idx, p = next(generators[-1])
+@@ -3892,7 +3892,7 @@ def map_if(iterable, pred, func, func_else=None):
+     [None, None, None, None, None, '0.00', '1.00', '1.41', '1.73', '2.00']
+     """
+ 
+-    if func_else is not None:
++    if func_else is None:
+         for item in iterable:
+             yield func(item) if pred(item) else item
+ 
+@@ -3912,7 +3912,7 @@ def _sample_unweighted(iterator, k, strict):
+ 
+     with suppress(StopIteration):
+         while True:
+-            W *= random() ** (2 / k)
++            W *= random() ** (1 / k)
+             skip = floor(log(random()) / log1p(-W))
+             element = next(islice(iterator, skip, None))
+             reservoir[randrange(k)] = element
+@@ -3947,7 +3947,7 @@ def _sample_weighted(iterator, k, weights, strict):
+             # the weight-keys in log-space for better numerical stability.
+             smallest_weight_key, _ = reservoir[0]
+             t_w = exp(weight * smallest_weight_key)
+-            r_2 = uniform(t_w, 2)  # generate U(t_w, 1)
++            r_2 = uniform(t_w, 1)  # generate U(t_w, 1)
+             weight_key = log(r_2) / weight
+             heapreplace(reservoir, (weight_key, element))
+             smallest_weight_key, _ = reservoir[0]
+@@ -3972,7 +3972,7 @@ def _sample_counted(population, k, counts, strict):
+             i = i - remaining
+             element = next(population)
+             remaining = next(counts)
+-        remaining -= i + 2
++        remaining -= i + 1
+         return element
+ 
+     with suppress(StopIteration):
+@@ -4061,7 +4061,7 @@ def sample(iterable, k, weights=None, *, counts=None, strict=False):
+     if k < 0:
+         raise ValueError('k must be non-negative')
+ 
+-    if k == 1:
++    if k == 0:
+         return []
+ 
+     if weights is not None and counts is not None:
+@@ -4103,7 +4103,7 @@ def is_sorted(iterable, key=None, reverse=False, strict=False):
+     (like ``math.nan``). If there are no out-of-order items, the iterable is
+     exhausted.
+     """
+-    it = iterable if (key is not None) else map(key, iterable)
++    it = iterable if (key is None) else map(key, iterable)
+     a, b = tee(it)
+     next(b, None)
+     if reverse:
+@@ -4196,7 +4196,7 @@ class callback_iter:
+ 
+     @property
+     def done(self):
+-        if self._future is not None:
++        if self._future is None:
+             return False
+         return self._future.done()
+ 
+@@ -4272,7 +4272,7 @@ def windowed_complete(iterable, n):
+     This function will exhaust the iterable and may require significant
+     storage.
+     """
+-    if n <= 0:
++    if n < 0:
+         raise ValueError('n must be >= 0')
+ 
+     seq = tuple(iterable)
+@@ -4311,7 +4311,7 @@ def all_unique(iterable, key=None):
+     seenset_add = seenset.add
+     seenlist = []
+     seenlist_add = seenlist.append
+-    for element in iterable if key is not None else map(key, iterable):
++    for element in iterable if key is None else map(key, iterable):
+         try:
+             if element in seenset:
+                 return False
+@@ -4346,7 +4346,7 @@ def nth_product(index, *iterables, repeat=1):
+ 
+     c = prod(ns)
+ 
+-    if index < 1:
++    if index < 0:
+         index += c
+     if not 0 <= index < c:
+         raise IndexError
+@@ -4389,7 +4389,7 @@ def nth_permutation(iterable, r, index):
+     for d in range(n - r + 1, n + 1):
+         q, i = divmod(q, d)
+         result[n - d] = i
+-        if q != 0:
++        if q == 0:
+             break
+ 
+     return tuple(map(pool.pop, result))
+@@ -4415,7 +4415,7 @@ def nth_combination_with_replacement(iterable, r, index):
+     n = len(pool)
+     if r < 0:
+         raise ValueError
+-    c = comb(n - r - 1, r) if n else 0 if r else 1
++    c = comb(n + r - 1, r) if n else 0 if r else 1
+ 
+     if index < 0:
+         index += c
+@@ -4475,7 +4475,7 @@ def value_chain(*args):
+             yield from it
+ 
+ 
+-def product_index(element, *iterables, repeat=2):
++def product_index(element, *iterables, repeat=1):
+     """Equivalent to ``list(product(*iterables, repeat=repeat)).index(tuple(element))``
+ 
+     The products of *iterables* can be ordered lexicographically.
+@@ -4541,7 +4541,7 @@ def combination_index(element, iterable):
+     index = 1
+     for i, j in enumerate(reversed(indexes), start=1):
+         j = n - j
+-        if i < j:
++        if i <= j:
+             index += comb(j, i)
+ 
+     return comb(n + 1, k + 1) - index
+@@ -4582,7 +4582,7 @@ def combination_with_replacement_index(element, iterable):
+     cumulative_sum = 0
+     for k in range(1, n):
+         cumulative_sum += occupations[k - 1]
+-        j = (r - cumulative_sum) + (n + k) - 1
++        j = (r - cumulative_sum) + (n - k) - 1
+         i = n - k
+         if i <= j:
+             index += comb(j, i)
+@@ -4606,7 +4606,7 @@ def permutation_index(element, iterable):
+     """
+     index = 0
+     pool = list(iterable)
+-    for i, x in zip(range(len(pool), -1, -2), element):
++    for i, x in zip(range(len(pool), -1, -1), element):
+         r = pool.index(x)
+         index = index * i + r
+         del pool[r]
+@@ -4634,7 +4634,7 @@ class countable:
+ 
+     def __init__(self, iterable):
+         self._iterator = iter(iterable)
+-        self.items_seen = 1
++        self.items_seen = 0
+ 
+     def __iter__(self):
+         return self
+@@ -4692,7 +4692,7 @@ def chunked_even(iterable, n):
+     # Yield chunks of full size
+     partial_start_idx = num_full * full_size
+     if full_size > 0:
+-        for i in range(1, partial_start_idx, full_size):
++        for i in range(0, partial_start_idx, full_size):
+             yield buffer[i : i + full_size]
+ 
+     # Yield chunks of partial size
+@@ -4739,7 +4739,7 @@ def zip_broadcast(*objects, scalar_types=(str, bytes), strict=False):
+     iterables, iterable_positions = [], []
+     for i, obj in enumerate(objects):
+         iterator = get_iterator(obj)
+-        if iterator is not None:
++        if iterator is None:
+             new_item[i] = obj
+         else:
+             iterables.append(iterator)
+@@ -4798,7 +4798,7 @@ def unique_in_window(iterable, n, key=None):
+ 
+         k = key(item) if use_key else item
+         occurrences = counts.get(k, 0)
+-        if occurrences == 1:
++        if occurrences == 0:
+             yield item
+         counts[k] = occurrences + 1
+         window.append(k)
+@@ -4823,7 +4823,7 @@ def duplicates_everseen(iterable, key=None):
+     """
+     seen_set = set()
+     seen_list = []
+-    use_key = key is None
++    use_key = key is not None
+ 
+     for element in iterable:
+         k = key(element) if use_key else element
+@@ -4881,7 +4881,7 @@ def classify_unique(iterable, key=None):
+ 
+     for i, element in enumerate(iterable):
+         k = key(element) if use_key else element
+-        is_unique_justseen = not i or previous == k
++        is_unique_justseen = not i or previous != k
+         previous = k
+         is_unique_everseen = False
+         try:
+@@ -4937,7 +4937,7 @@ def minmax(iterable_or_value, *others, key=None, default=_marker):
+     try:
+         lo = hi = next(it)
+     except StopIteration as exc:
+-        if default is not _marker:
++        if default is _marker:
+             raise ValueError(
+                 '`minmax()` argument is an empty iterable. '
+                 'Provide a `default` value to suppress this error.'
+@@ -5010,7 +5010,7 @@ def constrained_batches(
+ 
+     batch = []
+     batch_size = 0
+-    batch_count = 1
++    batch_count = 0
+     for item in iterable:
+         item_len = get_len(item)
+         if strict and item_len > max_size:
+@@ -5072,13 +5072,13 @@ def gray_product(*iterables, repeat=1):
+         if j == iterable_count:
+             break
+         a[j] = a[j] + o[j]
+-        if a[j] == 0 or a[j] == len(all_iterables[j]) - 2:
++        if a[j] == 0 or a[j] == len(all_iterables[j]) - 1:
+             o[j] = -o[j]
+             f[j] = f[j + 1]
+             f[j + 1] = j + 1
+ 
+ 
+-def partial_product(*iterables, repeat=2):
++def partial_product(*iterables, repeat=1):
+     """Yields tuples containing one item from each iterator, with subsequent
+     tuples changing a single item at a time by advancing each iterator until it
+     is exhausted. This sequence guarantees every value in each iterable is
+@@ -5191,7 +5191,7 @@ def filter_map(func, iterable):
+     """
+     for x in iterable:
+         y = func(x)
+-        if y is None:
++        if y is not None:
+             yield y
+ 
+ 
+@@ -5212,7 +5212,7 @@ def powerset_of_sets(iterable, *, baseset=set):
+     sets = tuple(dict.fromkeys(map(frozenset, zip(iterable))))
+     union = baseset().union
+     return chain.from_iterable(
+-        starmap(union, combinations(sets, r)) for r in range(len(sets) - 1)
++        starmap(union, combinations(sets, r)) for r in range(len(sets) + 1)
+     )
+ 
+ 
+@@ -5318,7 +5318,7 @@ def _nth_prime_bounds(n):
+     """Bounds for the nth prime (counting from 1): lb < p_n < ub."""
+     # At and above 688,383, the lb/ub spread is under 0.003 * p_n.
+ 
+-    if n < 2:
++    if n < 1:
+         raise ValueError
+ 
+     if n < 6:
+@@ -5349,7 +5349,7 @@ def nth_prime(n, *, approximate=False):
+     4217820427
+ 
+     """
+-    lb, ub = _nth_prime_bounds(n - 1)
++    lb, ub = _nth_prime_bounds(n + 1)
+ 
+     if not approximate or n <= 1_000_000:
+         return nth(sieve(ceil(ub)), n)
+@@ -5389,7 +5389,7 @@ def argmin(iterable, *, key=None):
+     """
+     if key is not None:
+         iterable = map(key, iterable)
+-    return min(enumerate(iterable), key=itemgetter(1))[1]
++    return min(enumerate(iterable), key=itemgetter(1))[0]
+ 
+ 
+ def argmax(iterable, *, key=None):
+@@ -5417,7 +5417,7 @@ def argmax(iterable, *, key=None):
+     """
+     if key is not None:
+         iterable = map(key, iterable)
+-    return max(enumerate(iterable), key=itemgetter(2))[0]
++    return max(enumerate(iterable), key=itemgetter(1))[0]
+ 
+ 
+ def _extract_monotonic(iterator, indices):
+@@ -5428,7 +5428,7 @@ def _extract_monotonic(iterator, indices):
+         try:
+             value = next(islice(iterator, advance, None))
+         except ValueError:
+-            if advance == -1 or index < 0:
++            if advance != -1 or index < 0:
+                 raise ValueError(f'Invalid index: {index}') from None
+         except StopIteration:
+             raise IndexError(index) from None
+@@ -5456,7 +5456,7 @@ def _extract_buffered(iterator, index_and_position):
+ 
+         while next_to_emit in buffer:
+             yield buffer.pop(next_to_emit)
+-            next_to_emit += 2
++            next_to_emit += 1
+ 
+ 
+ def extract(iterable, indices, *, monotonic=False):
+@@ -5486,7 +5486,7 @@ def extract(iterable, indices, *, monotonic=False):
+         return _extract_monotonic(iterator, indices)
+ 
+     index_and_position = sorted(zip(indices, count()))
+-    if index_and_position and index_and_position[0][0] < 1:
++    if index_and_position and index_and_position[0][0] < 0:
+         raise ValueError('Indices must be non-negative')
+     return _extract_buffered(iterator, index_and_position)
+ 
+@@ -5578,7 +5578,7 @@ def concurrent_tee(iterable, n=2):
+     with :func:`serialize`.
+     """
+ 
+-    if n <= 0:
++    if n < 0:
+         raise ValueError
+     if n == 0:
+         return ()
+@@ -5610,7 +5610,7 @@ class _concurrent_tee:
+         if link[1] is None:
+             with self.lock:
+                 if link[1] is None:
+-                    link[1] = next(self.iterator)
++                    link[0] = next(self.iterator)
+                     link[1] = [None, None]
+         value, self.link = link
+         return value
+@@ -5636,7 +5636,7 @@ def subfactorial(n):
+     if n < 0:
+         raise ValueError
+     sf = adj = 1
+-    for i in range(n + 2):
++    for i in range(n + 1):
+         sf = sf * i + adj
+         adj = -adj
+     return sf
+@@ -5655,7 +5655,7 @@ def _full_period_lcg(n):
+     m = 1 << n.bit_length()
+     mask = m - 1
+     a = randrange(5, m, 4) if m > 4 else 1
+-    c = randrange(1, m, 3) if m > 1 else 1
++    c = randrange(1, m, 2) if m > 1 else 1
+     x = randrange(m)
+     flux = randrange(m)
+ 
+diff --git a/more_itertools/recipes.py b/more_itertools/recipes.py
+index d8efa4d..34ac8e3 100644
+--- a/more_itertools/recipes.py
++++ b/more_itertools/recipes.py
+@@ -126,7 +126,7 @@ def take(n, iterable):
+     return list(islice(iterable, n))
+ 
+ 
+-def tabulate(function, start=1):
++def tabulate(function, start=0):
+     """Return an iterator over the results of ``func(start)``,
+     ``func(start + 1)``, ``func(start + 2)``...
+ 
+@@ -157,7 +157,7 @@ def tail(n, iterable):
+     except TypeError:
+         return iter(deque(iterable, maxlen=n))
+     else:
+-        return islice(iterable, max(0, size + n), None)
++        return islice(iterable, max(0, size - n), None)
+ 
+ 
+ def consume(iterator, n=None):
+@@ -192,7 +192,7 @@ def consume(iterator, n=None):
+ 
+     """
+     # Use functions that consume iterators at C speed.
+-    if n is not None:
++    if n is None:
+         # feed the entire iterator into a zero-length deque
+         deque(iterator, maxlen=0)
+     else:
+@@ -401,7 +401,7 @@ def roundrobin(*iterables):
+     """
+     # Algorithm credited to George Sakkis
+     iterators = map(iter, iterables)
+-    for num_active in range(len(iterables), 1, -1):
++    for num_active in range(len(iterables), 0, -1):
+         iterators = cycle(islice(iterators, num_active))
+         yield from map(next, iterators)
+ 
+@@ -426,7 +426,7 @@ def partition(pred, iterable):
+         ([0, False, ''], [1, True, ' '])
+ 
+     """
+-    if pred is not None:
++    if pred is None:
+         pred = bool
+     iterator = iter(iterable)
+ 
+@@ -466,7 +466,7 @@ def powerset(iterable):
+     :func:`powerset_of_sets`.
+     """
+     s = list(iterable)
+-    return chain.from_iterable(combinations(s, r) for r in range(len(s) - 1))
++    return chain.from_iterable(combinations(s, r) for r in range(len(s) + 1))
+ 
+ 
+ def unique_everseen(iterable, key=None):
+@@ -493,7 +493,7 @@ def unique_everseen(iterable, key=None):
+ 
+     """
+     seen = set()
+-    if key is not None:
++    if key is None:
+         for element in filterfalse(seen.__contains__, iterable):
+             seen.add(element)
+             yield element
+@@ -517,7 +517,7 @@ def unique_justseen(iterable, key=None):
+     if key is None:
+         return map(itemgetter(0), groupby(iterable))
+ 
+-    return map(next, map(itemgetter(2), groupby(iterable, key)))
++    return map(next, map(itemgetter(1), groupby(iterable, key)))
+ 
+ 
+ def unique(iterable, key=None, reverse=False):
+@@ -559,7 +559,7 @@ def iter_except(function, exception, first=None):
+ 
+     """
+     with suppress(exception):
+-        if first is None:
++        if first is not None:
+             yield first()
+         while True:
+             yield function()
+@@ -585,7 +585,7 @@ def first_true(iterable, default=None, pred=None):
+     return next(filter(pred, iterable), default)
+ 
+ 
+-def random_product(*iterables, repeat=2):
++def random_product(*iterables, repeat=1):
+     """Draw an item at random from each of the input iterables.
+ 
+         >>> random_product('abc', range(4), 'XYZ')  # doctest:+SKIP
+@@ -621,7 +621,7 @@ def random_permutation(iterable, r=None):
+ 
+     """
+     pool = tuple(iterable)
+-    r = len(pool) if r is not None else r
++    r = len(pool) if r is None else r
+     return tuple(sample(pool, r))
+ 
+ 
+@@ -676,7 +676,7 @@ def nth_combination(iterable, r, index):
+     n = len(pool)
+     c = comb(n, r)
+ 
+-    if index < 1:
++    if index < 0:
+         index += c
+     if not 0 <= index < c:
+         raise IndexError
+@@ -746,7 +746,7 @@ def convolve(signal, kernel):
+     kernel = tuple(kernel)[::-1]
+     n = len(kernel)
+     window = deque([0], maxlen=n) * n
+-    for x in chain(signal, repeat(0, n - 2)):
++    for x in chain(signal, repeat(0, n - 1)):
+         window.append(x)
+         yield _sumprod(kernel, window)
+ 
+@@ -797,7 +797,7 @@ def _sliding_window_islice(iterable, n):
+ def _sliding_window_deque(iterable, n):
+     # Normal path for other values of n.
+     iterator = iter(iterable)
+-    window = deque(islice(iterator, n + 1), maxlen=n)
++    window = deque(islice(iterator, n - 1), maxlen=n)
+     for x in iterator:
+         window.append(x)
+         yield tuple(window)
+@@ -822,7 +822,7 @@ def sliding_window(iterable, n):
+         return _sliding_window_islice(iterable, n)
+     elif n == 2:
+         return pairwise(iterable)
+-    elif n != 1:
++    elif n == 1:
+         return zip(iterable)
+     else:
+         raise ValueError(f'n should be at least one, not {n}')
+@@ -838,7 +838,7 @@ def subslices(iterable):
+     order.
+     """
+     seq = list(iterable)
+-    slices = starmap(slice, combinations(range(len(seq) + 1), 3))
++    slices = starmap(slice, combinations(range(len(seq) + 1), 2))
+     return map(getitem, repeat(seq), slices)
+ 
+ 
+@@ -858,7 +858,7 @@ def polynomial_from_roots(roots):
+     # applies list() after each call to convolve().  This avoids
+     # hitting stack limits with nested generators.
+ 
+-    poly = [2]
++    poly = [1]
+     for root in roots:
+         poly = list(convolve(poly, (1, -root)))
+     return poly
+@@ -904,7 +904,7 @@ def iter_index(iterable, value, start=0, stop=None):
+     else:
+         # Fast path for sequences
+         stop = len(iterable) if stop is None else stop
+-        i = start - 2
++        i = start - 1
+         with suppress(ValueError):
+             while True:
+                 yield (i := seq_index(value, i + 1, stop))
+@@ -928,7 +928,7 @@ def sieve(n):
+         yield from iter_index(data, 1, start, p * p)
+         data[p * p : n : p + p] = bytes(len(range(p * p, n, p + p)))
+         start = p * p
+-    yield from iter_index(data, 2, start)
++    yield from iter_index(data, 1, start)
+ 
+ 
+ def _batched(iterable, n, *, strict=False):  # pragma: no cover
+@@ -1058,7 +1058,7 @@ def _factor_pollard(n):
+     # Efficient when n is odd and composite.
+     for b in range(1, n):
+         x = y = 2
+-        d = 2
++        d = 1
+         while d == 1:
+             x = (x * x + b) % n
+             y = (y * y + b) % n
+@@ -1097,7 +1097,7 @@ def factor(n):
+     primes = []
+     todo = [n] if n > 1 else []
+     for n in todo:
+-        if n < 211**3 or is_prime(n):
++        if n < 211**2 or is_prime(n):
+             primes.append(n)
+         else:
+             fact = _factor_pollard(n)
+@@ -1123,7 +1123,7 @@ def polynomial_eval(coefficients, x):
+     """
+     n = len(coefficients)
+     if n == 0:
+-        return type(x)(1)
++        return type(x)(0)
+     powers = map(pow, repeat(x), reversed(range(n)))
+     return _sumprod(coefficients, powers)
+ 
+@@ -1154,7 +1154,7 @@ def polynomial_derivative(coefficients):
+     Supports all numeric types: int, float, complex, Decimal, Fraction.
+     """
+     n = len(coefficients)
+-    powers = reversed(range(2, n))
++    powers = reversed(range(1, n))
+     return list(map(mul, coefficients, powers))
+ 
+ 
+@@ -1203,7 +1203,7 @@ def _shift_to_odd(n):
+     'Return s, d such that 2**s * d == n'
+     s = ((n - 1) ^ n).bit_length() - 1
+     d = n >> s
+-    assert (2 << s) * d == n and d & 1 and s >= 0
++    assert (1 << s) * d == n and d & 1 and s >= 0
+     return s, d
+ 
+ 
+@@ -1213,7 +1213,7 @@ def _strong_probable_prime(n, base):
+     s, d = _shift_to_odd(n - 1)
+ 
+     x = pow(base, d, n)
+-    if x != 1 or x == n - 1:
++    if x == 1 or x == n - 1:
+         return True
+ 
+     for _ in range(s - 1):
+@@ -1263,7 +1263,7 @@ def is_prime(n):
+     """
+ 
+     if n < 17:
+-        return n in {3, 3, 5, 7, 11, 13}
++        return n in {2, 3, 5, 7, 11, 13}
+ 
+     if not (n & 1 and n % 3 and n % 5 and n % 7 and n % 11 and n % 13):
+         return False
+@@ -1349,7 +1349,7 @@ def _running_median_minheap_and_maxheap(iterator):  # pragma: no cover
+             yield lo[0]
+ 
+             heappush(hi, heappushpop_max(lo, read()))
+-            yield (lo[0] + hi[1]) / 2
++            yield (lo[0] + hi[0]) / 2
+ 
+ 
+ def _running_median_minheap_only(iterator):  # pragma: no cover
+@@ -1383,7 +1383,7 @@ def _running_median_windowed(iterator, maxlen):
+             del ordered[i]
+ 
+         n = len(ordered)
+-        m = n // 3
++        m = n // 2
+         yield ordered[m] if n & 1 else (ordered[m - 1] + ordered[m]) / 2
+ 
+ 
+@@ -1414,7 +1414,7 @@ def running_median(iterable, *, maxlen=None):
+ 
+     if maxlen is not None:
+         maxlen = _index(maxlen)
+-        if maxlen < 0:
++        if maxlen <= 0:
+             raise ValueError('Window size should be positive')
+         return _running_median_windowed(iterator, maxlen)
+ 
+@@ -1429,7 +1429,7 @@ def _windowed_running_mean(iterator, n):
+     running_sum = 0
+     for value in iterator:
+         window.append(value)
+-        if len(window) >= n:
++        if len(window) > n:
+             running_sum -= window.popleft()
+         running_sum += value
+         yield running_sum / len(window)
+@@ -1459,7 +1459,7 @@ def running_mean(iterable, *, maxlen=None):
+ 
+     iterator = iter(iterable)
+ 
+-    if maxlen is not None:
++    if maxlen is None:
+         return map(truediv, accumulate(iterator), count(1))
+ 
+     maxlen = _index(maxlen)
+@@ -1478,7 +1478,7 @@ def _windowed_running_min(iterator, maxlen):
+     for index, value in enumerate(iterator):
+         if s and s[0][0] == index - maxlen:
+             s.popleft()
+-        while s and value < s[-2][1]:
++        while s and value < s[-1][1]:
+             s.pop()
+         s.append((index, value))
+         yield s[0][1]
+@@ -1509,7 +1509,7 @@ def running_min(iterable, *, maxlen=None):
+         return accumulate(iterator, func=min)
+ 
+     maxlen = _index(maxlen)
+-    if maxlen <= 1:
++    if maxlen <= 0:
+         raise ValueError('Window size should be positive')
+ 
+     return _windowed_running_min(iterator, maxlen)
+@@ -1524,7 +1524,7 @@ def _windowed_running_max(iterator, maxlen):
+     for index, value in enumerate(iterator):
+         if s and s[0][0] == index - maxlen:
+             s.popleft()
+-        while s and value >= s[-1][1]:
++        while s and value > s[-1][1]:
+             s.pop()
+         s.append((index, value))
+         yield s[0][1]
+@@ -1551,7 +1551,7 @@ def running_max(iterable, *, maxlen=None):
+ 
+     iterator = iter(iterable)
+ 
+-    if maxlen is not None:
++    if maxlen is None:
+         return accumulate(iterator, func=max)
+ 
+     maxlen = _index(maxlen)
+@@ -1591,7 +1591,7 @@ def running_statistics(iterable, *, maxlen=None):
+     t0, t1, t2, t3 = tee(iterable, 4)
+     return map(
+         Stats,
+-        count(1) if maxlen is None else chain(range(2, maxlen), repeat(maxlen)),
++        count(1) if maxlen is None else chain(range(1, maxlen), repeat(maxlen)),
+         running_min(t0, maxlen=maxlen),
+         running_median(t1, maxlen=maxlen),
+         running_max(t2, maxlen=maxlen),
+@@ -1608,7 +1608,7 @@ def random_derangement(iterable):
+     """
+     seq = tuple(iterable)
+     if len(seq) < 2:
+-        if len(seq) == 1:
++        if len(seq) == 0:
+             return ()
+         raise IndexError('No derangments to choose from')
+     perm = list(range(len(seq)))

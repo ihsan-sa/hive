@@ -115,6 +115,9 @@ b.dgn-nm{padding:0 8px;font-size:var(--fs-title);font-weight:var(--w-bold)}
 .dgn-dock[data-few]:not(:has(.m3d-morew))>.dgn-add{position:sticky;right:0;border-radius:0;background:var(--surface);box-shadow:-10px 0 8px var(--surface),4px 0 var(--surface)}
 .dgn-dock[data-few]:not(:has(.m3d-morew))>.dgn-add:hover{background:linear-gradient(var(--hover),var(--hover)),var(--surface)}
 .dgn-dock[data-few]:not(:has(.m3d-morew))>.dgn-add[aria-pressed=true]{background:linear-gradient(var(--sel),var(--sel)),var(--surface)}
+.dgn-dock[data-few] .cad-cw{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}   /* Comments gives its word for its icon first, as on a phone: cut off, its count could not be read */
+.dgn-dock[data-few] .m3d-b:has(>.cad-ci){position:relative;display:inline-flex;align-items:center}
+.dgn-dock[data-few] .cad-ci{display:block}
 .dgn[data-narrow] .dgn-dock>.m3d-v,.dgn-dock[data-few]>.m3d-v{display:none}
 .dgn[data-narrow] .m3d-vrow,.dgn-dock[data-few] .m3d-vrow{display:flex;flex-wrap:wrap;gap:var(--s1)}
 .dgn-dock[data-least]>.m3d-lift{display:none}

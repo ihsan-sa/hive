@@ -123,22 +123,29 @@ def app_version(st, now=None):
     save(st)
     return st.get("app")
 
-KEEP = Path("/etc/hive-keep")  # get.ps1 leaves it: Windows starts this Hive again when WSL stops
+KEEP = Path("/etc/hive-keep")  # get.ps1 and get-mac.sh leave it: Windows or the Mac starts this Hive again when WSL or its VM stops
 def keep_note(st, now=None):
-    """Tells the owner of a Windows Hive put in before that, once, to run the install line again: this updater runs inside WSL and can't change Windows' side.
-    Without it a Hive stays off after WSL stops until the next sign-in to Windows (hive-gtm funnel_gaps 2026-12-31). Only a Hive get.ps1 made
+    """Tells the owner of a Windows or Mac Hive put in before that, once, to run the install line again: this updater runs inside WSL or the VM and can't change the computer's own side.
+    Without it a Hive stays off after WSL or the VM stops until the next sign-in to the computer (hive-gtm funnel_gaps 2026-12-31). Only a Hive get.ps1 or get-mac.sh made
     (~/.hive-host): in someone's own WSL Linux the line would make a second Hive. Not in an install's first day: the mark comes at its end."""
     if st.get("keep_told") or KEEP.exists(): return
     f = HOME / ".hive-host"
     try:
-        if f.read_text()[:16].strip() != "windows" or (time.time() if now is None else now) - f.stat().st_mtime < 86400: return
+        host = f.read_text()[:16].strip()
+        if host not in ("windows", "mac") or (time.time() if now is None else now) - f.stat().st_mtime < 86400: return
         user = pwd.getpwuid(os.getuid()).pw_name
         st["keep_told"] = True; save(st)  # first, so a full disk can't make it say this every 5 minutes
     except (OSError, KeyError): st.pop("keep_told", None); return
+    site = SITE.rstrip("/"); end = "It keeps your projects, chats and settings. An update can't do this, because the Hive can't change anything in"
+    if host == "mac":
+        say("Run the install line once more, so this Hive comes back by itself if the small Linux VM it runs in stops. "
+            "Now the Hive then stays off until you next log in to this Mac or click its icon.\n\nOpen Terminal and paste:\n\n"
+            f"```\ncurl -fsSL {site}/install-mac.sh | {'' if user == 'hive' else f'HIVE_USER={user} '}sh\n```\n\n{end} macOS. I won't ask again.", person=True)
+        return
     which = "" if user == "hive" else f"$env:HIVE_USER = '{user}'; "
     say("Run the install line once more, so this Hive comes back by itself after Windows stops WSL, the part of Windows it runs in. A WSL update does that, for one. "
         "Now the Hive then stays off until you next sign in to Windows or click its icon.\n\nOpen PowerShell and paste:\n\n"
-        f"```\n{which}irm {SITE.rstrip('/')}/install.ps1 | iex\n```\n\nIt keeps your projects, chats and settings. An update can't do this, because the Hive can't change anything in Windows. I won't ask again.", person=True)
+        f"```\n{which}irm {site}/install.ps1 | iex\n```\n\n{end} Windows. I won't ask again.", person=True)
 
 def tags():
     out = git("ls-remote", "--tags", "--refs", "origin", f"v{MAJOR}.*", timeout=60)
@@ -181,6 +188,8 @@ def install():
     for src in sorted((CORE / "modules").glob("*/")) if (CORE / "modules").is_dir() else []:
         d = HOME / "modules" / src.name
         if src.name != "dash" and d.is_dir() and not (d / ".git").exists(): shutil.copytree(src, d, dirs_exist_ok=True)
+    try: subprocess.run(["sync", "-f", str(HOME)], capture_output=True, timeout=60)  # install.sh did this for its own files; these copies came after
+    except (OSError, subprocess.TimeoutExpired): pass
 
 def clear_failed():
     """A bad release crash-looping hits systemd's start limit, and then even a good restart is refused until this."""

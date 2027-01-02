@@ -215,7 +215,8 @@ export function agentsOf(id) {
 function agentsNow(id) {
   const ths = new Set(threadsOf(id).map(r => r.th)), nowOn = new Set(), day = new Set(), since = now() - DAY;
   for (const a of (S.live && S.live.agents) || []) if (a.name && a.thread && ths.has(a.thread)) nowOn.add(a.name);
-  for (const s of S.sessions) if (s.thread && ths.has(s.thread) && s.name) { if (isRunning(s.name) && !s.end) nowOn.add(s.name); else if ((s.end || s.start) > since) day.add(s.name); }
+  const m = memo(), late = m.late ||= S.sessions.filter(s => s.thread && s.name && (!s.end || s.end > since));   // the rest ended before the last day: read through once, not again for each project
+  for (const s of late) if (ths.has(s.thread)) { if (isRunning(s.name) && !s.end) nowOn.add(s.name); else if ((s.end || s.start) > since) day.add(s.name); }
   // Who posted in its threads, and who wrote its summary, in the last day: a run started elsewhere still counts (R21: Now from an agent 22 min ago
   // beside "No agent has been on this in the last day").
   for (const th of ths) { const d = S.threads.get(th); if (!d) continue; for (let i = d.posts.length - 1; i >= 0 && d.posts[i].t > since; i--) { const n = d.posts[i].from; if (n && isAgent(n)) day.add(n); } }

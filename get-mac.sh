@@ -13,6 +13,7 @@ LIMA_SHA_ARM64=9e9eacce88f37e185c346bad73aa6136f738d8cdf8c3bb23cd42b071824bc66e
 LIMA_SHA_X86_64=6b776e4bc41f358e6ee01fefcc78e2eb26f11635a0fcff632234af77a566c6c4
 VM=hive
 AGENT=hive.vm
+KEEPER=hive.keep
 MARK='# added by the Hive installer'
 # Until a real Mac has passed mac-check.sh. Then this goes to yes, and nobody is asked, here or from get.sh, which runs this script on a Mac.
 TESTED=no
@@ -174,7 +175,8 @@ wrapper() {
 set -eu
 export LIMA_HOME="$HOME/.hive/lima"
 L="$HOME/.hive/lima-dist/bin/limactl"
-up() { [ "$("$L" list hive --format '{{.Status}}' 2>/dev/null)" = Running ] || "$L" start --tty=false hive >&2; }
+# vm-off: the owner stopped the VM, so hive-keep leaves it alone. Starting it, by any command, takes the mark off.
+up() { rm -f "$HOME/.hive/vm-off"; [ "$("$L" list hive --format '{{.Status}}' 2>/dev/null)" = Running ] || "$L" start --tty=false hive >&2; }
 # Not sudo -i: it leaves each $ for the VM's login shell to expand, so a word like "costs $5" would change on the way.
 # shellcheck disable=SC2016  # these expand in the VM
 in_vm() { "$L" shell --workdir / hive sudo -u "$HU" -H bash -lc 'cd; export XDG_RUNTIME_DIR=/run/user/$(id -u); exec "$@"' _ "$@"; }
@@ -190,15 +192,15 @@ case "${1:-}" in
   vm)
     case "${2:-}" in
       start) up ;;
-      stop) "$L" stop hive ;;
+      stop) : > "$HOME/.hive/vm-off"; "$L" stop hive ;;
       status) "$L" list hive --format '{{.Status}}' ;;
-      *) echo "hive vm start, stop or status: the Linux VM the Hive runs in." ;;
+      *) echo "hive vm start, stop or status: the Linux VM the Hive runs in. After a stop it stays off until you log in again or use the Hive." ;;
     esac
     ;;
   shell)
     # hive shell [NAME]: a terminal in a Hive's home as its user; this command's own Hive when no name is given.
     u=${2:-$HU}
-    case $u in ''|-*|*[!a-z0-9_-]*) u=root ;; esac
+    case $u in ''|-*|*[!abcdefghijklmnopqrstuvwxyz0123456789_-]*) u=root ;; esac
     if [ $# -gt 2 ] || [ "$u" = root ] || [ ${#u} -gt 32 ]; then
       echo "usage: ${0##*/} shell [NAME], with NAME a Hive's user name (not root)" >&2; exit 2
     fi
@@ -256,25 +258,126 @@ PL
   echo "There's now a Hive app in your Applications folder (in your home folder). Open it, or drag it to the Dock."
 }
 
-# Starts the VM when you log in, as the Startup link does on Windows. launchd reads it at the next login. Not "Background": that would slow the agents.
-agent_plist() {
+# What launchd runs. "login": start the VM. Without a word, every 2 minutes: start it again if it has stopped (a crash, or something killed it), as the loop does on Windows.
+# It leaves the VM alone after hive vm stop (vm-off), and looks twice, 20 seconds apart, so it never cuts into a restart by the install or hive web.
+# It also repairs the page's way from the Mac into the VM, and puts a notice on the Mac's screen when the Hive needs its owner.
+keeper() {
+  printf '#!/bin/sh\n# Starts the Hive VM at login, and again when it stops. Made by the Mac installer.\n'
+  cat <<'K'
+D="$HOME/.hive"; L="$D/lima-dist/bin/limactl"; T="$D/keep.tries"
+export LIMA_HOME="$D/lima"
+[ "${1:-}" != login ] || { rm -f "$D/vm-off"; exec "$L" start --tty=false --foreground hive; }
+[ -x "$L" ] || exit 0
+# Lima still says Running when only the VM's own process has died. That process keeps the disk open, so a disk nobody has open is a dead VM.
+# lsof also prints nothing when it can't look, so it first has to find this script.
+dead() {
+  set --; for f in "$LIMA_HOME/hive/disk" "$LIMA_HOME/hive/diffdisk"; do [ ! -f "$f" ] || set -- "$@" "$f"; done
+  [ $# -gt 0 ] && [ -n "$(lsof -t -p $$ 2>/dev/null)" ] && [ -z "$(lsof -t -- "$@" 2>/dev/null)" ]
+}
+# An empty answer is no VM at all (an install or uninstall under way), so that is left alone.
+down() { [ ! -e "$D/vm-off" ] || return 1; s=$("$L" list hive --format '{{.Status}}' 2>/dev/null); case "$s" in Stopped | Broken) ;; Running) dead ;; *) return 1 ;; esac; }
+# Run a script in the VM as root, its output in a file. seconds, file, script, its words.
+# A Mac has no timeout command. A VM that doesn't answer must not hold up the restart below.
+ask_vm() {
+  end=$(($(date +%s) + $1)); o=$2; shift 2
+  "$L" shell --workdir / hive sudo sh -c "$@" </dev/null > "$o" 2>/dev/null &
+  p=$!
+  while kill -0 "$p" 2>/dev/null; do [ "$(date +%s)" -lt "$end" ] || { pkill -P "$p"; kill "$p"; } 2>/dev/null; sleep 1; done
+  [ ! -f "$o" ] || { tr -d '\r' < "$o" > "$o.t"; mv "$o.t" "$o"; }
+}
+# After the Mac slept, Lima's forward of the Hive's port can be dead while the app in the VM is fine (4 of 9 pauses on a Mac runner), and it stays dead.
+# So when a Hive's page doesn't answer here but does in the VM: restart Lima's guest agent, which makes Lima forward again, then that Hive's app.
+# It never restarts the VM, which would cut off the agents' work. A try that didn't help is made again after half an hour, and after 3 tries once a day.
+shut() { q=""; for i in "$@"; do curl -s -o /dev/null -m 5 "http://127.0.0.1:$i/login" || q="$q $i"; done; [ -n "$q" ]; }
+open_soon() { j=0; while shut "$@"; do j=$((j + 1)); [ "$j" -lt "$tries" ] || return 1; sleep 2; done; }
+reach() {
+  P="$D/keep.ports"; R="$D/keep.reach"
+  [ "${s:-}" = Running ] || return 0
+  if [ -z "$(find "$P" -mmin -60 -size +0 2>/dev/null)" ]; then
+    ask_vm 30 "$P" 'cat /var/lib/hive/ports'
+    awk 'NF == 2 && $2 ~ /^[0-9]+$/ && $2 >= 8077 && $2 <= 8176 { print $2 }' "$P" > "$P.t"; mv "$P.t" "$P"
+  fi
+  # shellcheck disable=SC2046  # one word a port
+  shut $(cat "$P") || { rm -f "$R"; return 0; }
+  n=$(cat "$R" 2>/dev/null); case "$n" in "" | *[!0-9]*) n=0 ;; esac
+  m=30; [ "$n" -lt 3 ] || m=1440
+  [ -z "$(find "$R" -mmin -$m 2>/dev/null)" ] || return 0
+  # Right after a wake or a restart the page may only be late.
+  tries=10
+  # shellcheck disable=SC2086
+  ! open_soon $q || return 0
+  # shellcheck disable=SC2086
+  ask_vm 60 "$D/keep.asked" 'for i; do curl -s -o /dev/null -m 5 http://127.0.0.1:$i/login && echo $i; done' _ $q
+  w=$(grep -xE '[0-9]+' "$D/keep.asked" | tr '\n' ' '); rm -f "$D/keep.asked"
+  [ -n "$w" ] || return 0
+  echo $((n + 1)) > "$R"; how="restarting Lima's guest agent"
+  ask_vm 60 /dev/null 'systemctl restart lima-guestagent'
+  # shellcheck disable=SC2086
+  if ! open_soon $w; then
+    how="restarting the app"
+    # shellcheck disable=SC2086
+    ask_vm 60 /dev/null 'for i; do u=$(awk -v p=$i "\$2 == p { print \$1 }" /var/lib/hive/ports); [ -n "$u" ] && sudo -u "$u" XDG_RUNTIME_DIR=/run/user/$(id -u "$u") systemctl --user restart hive-dash; done' _ $w
+    tries=15
+    # shellcheck disable=SC2086
+    open_soon $w || how=""
+  fi
+  echo "$(date '+%Y-%m-%d %H:%M:%S') the page didn't answer on this Mac and did in the VM; ${how:+fixed by }${how:-not fixed}" >> "$D/keep.log"
+  [ -z "$how" ] || rm -f "$R"
+}
+# The Hive has no way to this screen, so this asks it every 15 minutes whether it needs its owner (starter.py desktop_notice touches ~/.hive/desktop-notice).
+# It reads no words from the Hive, only "due", shows the same fixed sentence, and at most one in 20 hours. With the desktop app open it stays quiet: that shows its own.
+# A dialog, because macOS drops a script's "display notification" without a word until someone allows it (seen on macOS 15). It doesn't take the keyboard.
+notice() {
+  a="$D/notice.asked"
+  [ "${s:-}" = Running ] && [ -z "$(find "$a" -mmin -15 2>/dev/null)" ] || return 0
+  : > "$a"
+  ! pgrep -x Hive >/dev/null 2>&1 || return 0
+  ask_vm 30 "$a" 's=/var/lib/hive-notice; find $s -mmin -1200 2>/dev/null | grep -q . && exit; for f in /home/*/.hive/desktop-notice; do test -f $f || continue; test -e $s && ! test $f -nt $s && continue; touch $s; echo due; exit; done'
+  grep -qx due "$a" || return 0
+  # It stays up for 8 hours, so it runs on after this script.
+  ( r=$(osascript -e 'display dialog "Your Hive needs you. Its agents may have stopped, often because the Claude sign-in ended." with title "Hive" buttons {"Later", "Open the Hive"} default button 2 giving up after 28800' 2>&1); c=$?
+    echo "$(date '+%Y-%m-%d %H:%M:%S') notice on the screen, osascript $c: $r" >> "$D/keep.log"
+    case "$r" in *"returned:Open the Hive"*) ;; *) exit 0 ;; esac
+    [ ! -d "$HOME/Applications/Hive.app" ] || exec open "$HOME/Applications/Hive.app"
+    for b in "$D"/bin/hive*; do exec "$b" open; done ) </dev/null >/dev/null 2>&1 &
+}
+# Tries are forgotten once it has stayed up for half an hour.
+down || { [ -z "$(find "$T" -mmin +30 2>/dev/null)" ] || rm -f "$T"; reach; notice; exit 0; }
+sleep 20
+down || exit 0
+n=$(cat "$T" 2>/dev/null); case "$n" in "" | *[!0-9]*) n=0 ;; esac
+# A VM that won't stay up: after 5 tries, one an hour.
+[ "$n" -lt 5 ] || [ -z "$(find "$T" -mmin -60 2>/dev/null)" ] || exit 0
+echo $((n + 1)) > "$T"
+[ "$n" -gt 0 ] || : > "$D/keep.log"
+echo "$(date '+%Y-%m-%d %H:%M:%S') the VM had stopped; starting it, try $((n + 1))" >> "$D/keep.log"
+[ "$s" != Running ] || "$L" stop -f hive </dev/null >> "$D/keep.log" 2>&1
+# The start waits up to 10 minutes for the VM. If the VM dies meanwhile (its disk was open and no longer is), begin again.
+"$L" start --tty=false hive </dev/null >> "$D/keep.log" 2>&1 &
+p=$!; seen=""
+while kill -0 "$p" 2>/dev/null; do
+  sleep 10
+  if ! dead; then seen=1; elif [ -n "$seen" ] && kill -0 "$p" 2>/dev/null; then kill "$p" 2>/dev/null; wait "$p" 2>/dev/null; exec "$0"; fi
+done
+K
+}
+
+# launchd reads a plist at the next login; main also loads the keeper's right away. Not "Background": that would slow the agents.
+# AbandonProcessGroup: launchd would otherwise end the VM's processes when the job that started them ends.
+agent_plist() { # label, what starts it, hive-keep's word if any
   cat <<P
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
-  <key>Label</key><string>$AGENT</string>
+  <key>Label</key><string>$1</string>
   <key>ProgramArguments</key>
   <array>
-    <string>$D/lima-dist/bin/limactl</string>
-    <string>start</string>
-    <string>--tty=false</string>
-    <string>--foreground</string>
-    <string>$VM</string>
+    <string>$D/hive-keep</string>${3:+
+    <string>$3</string>}
   </array>
-  <key>EnvironmentVariables</key>
-  <dict><key>LIMA_HOME</key><string>$D/lima</string></dict>
-  <key>RunAtLoad</key><true/>
+  $2
+  <key>AbandonProcessGroup</key><true/>
   <key>ProcessType</key><string>Standard</string>
   <key>StandardOutPath</key><string>$D/vm.log</string>
   <key>StandardErrorPath</key><string>$D/vm.log</string>
@@ -334,7 +437,7 @@ main() {
 
   # Which Hive in the VM: its Linux user. hive, or HIVE_USER=name for another one beside it (each has its own home, port and sign-in).
   U="${HIVE_USER:-hive}"
-  case "$U" in "" | -* | root | *[!a-z0-9_-]*) die "HIVE_USER must be a plain user name in small letters, other than root, not $U" ;; esac
+  case "$U" in "" | -* | root | *[!abcdefghijklmnopqrstuvwxyz0123456789_-]*) die "HIVE_USER must be a plain user name in small letters, other than root, not $U" ;; esac
   # Its command on the Mac: hive for the first, hive-NAME for the others.
   case "$U" in hive | hive-*) CMD=$U ;; *) CMD=hive-$U ;; esac
   SITE="${HIVE_SITE:-https://hivelab.ca}"
@@ -358,6 +461,7 @@ main() {
     "$L" create --tty=false --name="$VM" "$D/vm.yaml"
   fi
   stage vm-start "starting the VM failed"
+  rm -f "$D/vm-off"
   [ "$("$L" list "$VM" --format '{{.Status}}' 2>/dev/null)" = Running ] || "$L" start --tty=false "$VM" \
     || { vm_why "$LIMA_HOME/$VM/ha.stderr.log"; die "the VM didn't start. Its log is in $LIMA_HOME/$VM/ha.stderr.log"; }
 
@@ -387,7 +491,16 @@ main() {
   wrapper > "$D/bin/$CMD"; chmod +x "$D/bin/$CMD"
   add_to_path
   mkdir -p "$HOME/Library/LaunchAgents"
-  agent_plist > "$HOME/Library/LaunchAgents/$AGENT.plist"
+  keeper > "$D/hive-keep"; chmod +x "$D/hive-keep"
+  agent_plist "$AGENT" '<key>RunAtLoad</key><true/>' login > "$HOME/Library/LaunchAgents/$AGENT.plist"
+  agent_plist "$KEEPER" '<key>StartInterval</key><integer>120</integer>' > "$HOME/Library/LaunchAgents/$KEEPER.plist"
+  # Over ssh there may be no desktop session to load it into; then the next login does.
+  launchctl bootout "gui/$(id -u)/$KEEPER" 2>/dev/null || true
+  launchctl bootstrap "gui/$(id -u)" "$HOME/Library/LaunchAgents/$KEEPER.plist" 2>/dev/null || true
+  # The Hive asks the owner of an older install to run this line again (update.py keep_note). This mark says it has been.
+  "$L" shell --workdir / "$VM" sudo touch /etc/hive-keep </dev/null 2>/dev/null || true
+  # Linux keeps new files in memory for up to half a minute. A VM that dies before they are on its disk could come back without part of the Hive.
+  "$L" shell --workdir / "$VM" sudo timeout 60 sync </dev/null 2>/dev/null || true
   make_app
 
   # The web app can still be starting right after the install (the rig hit "no address" here), so ask again for a minute.
@@ -412,7 +525,7 @@ main() {
   STOP=""
   echo
   echo "The Hive is running in its own Linux VM, which can't see your files."
-  echo "It starts when you log in. It pauses while this Mac sleeps, and carries on when it wakes."
+  echo "It starts when you log in, and again by itself if it stops. To stop it yourself: $CMD vm stop. It pauses while this Mac sleeps, and carries on when it wakes."
   echo "Open it at: $address"
   if [ "$U" = hive ]; then echo "To open it again, click Hive in your Applications folder, or in a new Terminal window: hive open"
   else echo "To open it again, add it in the Hive desktop app, or in a new Terminal window: $CMD open"; fi

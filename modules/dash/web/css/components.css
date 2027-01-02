@@ -2796,12 +2796,18 @@ html[data-has-menu] body :is(.ph-call,.ph-rings){z-index:1}
 @media (max-width:1639px){html[data-has-thread] .ph-call{top:calc(var(--bar-h,56px) + 98px);bottom:auto;width:min(360px,calc(100vw - 32px))}
   html[data-has-thread] .ph-lines{max-height:clamp(44px,calc(100vh - 640px),180px)}}
 body[data-kb=open] .ph-call .ph-lines{max-height:44px}
+/* A long note (the microphone is silent) takes its height from the words of the call, and the speed slider goes while the keyboard is up, so the card stays off the message box. Held sideways the note keeps to one line */
+@media (max-width:1639px) and (min-height:521px){html[data-has-thread] .ph-call:not([hidden]){display:flex;flex-direction:column;max-height:max(250px,calc(100vh - 440px))}
+  html[data-has-thread] .ph-lines{min-height:0;margin-bottom:0}
+  body[data-kb=open] .ph-call .ph-speed{display:none}
+  body[data-kb=open] .ph-call .ph-mic{margin-bottom:10px}}
 /* The chats' start page has its box at the bottom on a phone only */
 @media (max-width:699px){html[data-has-maincm] .ph-call{top:calc(var(--bar-h,56px) + 98px);bottom:auto;width:min(360px,calc(100vw - 32px))}
   html[data-has-maincm] .ph-lines{max-height:clamp(44px,calc(100vh - 640px),180px)}}
-@media (max-height:520px){html:is([data-has-thread],[data-has-maincm]) .ph-call{top:4px;bottom:auto;width:min(360px,calc(100vw - 32px));padding:4px 12px}
+@media (max-height:520px){html:is([data-has-thread],[data-has-maincm]) .ph-call{top:4px;bottom:auto;width:min(560px,calc(100vw - 32px));padding:4px 12px}
   html:is([data-has-thread],[data-has-maincm]) .ph-call:not([hidden]){display:flex;align-items:center;gap:12px}
-  html:is([data-has-thread],[data-has-maincm]) .ph-call .ph-top{flex:1;min-width:0}
+  html:is([data-has-thread],[data-has-maincm]) .ph-call .ph-top,html:is([data-has-thread],[data-has-maincm]) .ph-top>div{flex:1;min-width:0}
+  html:is([data-has-thread],[data-has-maincm]) .ph-call .ph-st{overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
   html:is([data-has-thread],[data-has-maincm]) .ph-call :is(.ph-lines,.ph-mic,.ph-speed){display:none}}
 .ph-top,.ph-ring{display:flex;align-items:center;gap:12px}
 .ph-ring{background:var(--surface);border:1px solid var(--line);border-radius:14px;box-shadow:var(--e2);padding:12px 14px}
@@ -4714,6 +4720,7 @@ aside.pv .pv-s[data-ink-pen] .pg-sheet:not(.pv-ed *){touch-action:none;cursor:cr
 .ink-sheet-p>*{margin:0}
 .ink-sheet-p .ink-pic{display:block;max-width:100%;max-height:48cqw;margin:1cqw 0;border-radius:var(--r-s);background:#fff;pointer-events:none}
 @container (max-width:520px){.ink-sheet-p{font-size:3.6cqw;line-height:8cqw}}
+.ink-sheet-c[data-print=kept]>.ink-sheet-p{font-size:2.5cqw;line-height:4cqw}   /* work written under it on a wider screen: sheet.js printSize */
 .ink-sheet-c[data-paper=ruled]>.ink-paper{background:linear-gradient(transparent calc(var(--rule-gap) - 1px),var(--paper-rule) 0) 0 -1px/100% var(--rule-gap)}   /* a tile, not a repeating gradient: over a large paper that dropped lines */
 .ink-sheet-c[data-paper=ruled]::before{content:"";position:absolute;top:0;bottom:0;left:5.5cqw;width:1px;background:var(--paper-margin)}
 .ink-sheet-c[data-paper=grid]>.ink-paper{background-image:linear-gradient(var(--paper-grid) 1px,transparent 1px),linear-gradient(90deg,var(--paper-grid) 1px,transparent 1px);background-size:var(--rule-gap) var(--rule-gap)}

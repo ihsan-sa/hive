@@ -2,6 +2,7 @@
 // over the message box. The strip's "waits for your answer", the open list and the side panel's section stand down for what it shows (12250307cc28).
 import { h, tr } from "../core/dom.js";
 import { S, can, emit } from "../core/store.js";
+import { threadFilling } from "../core/oldtext.js";
 import { agentish, agentLabel, capFirst, inConversation, oneAsk, askOn, lineOf, stepLine, displayText } from "../core/model.js";
 import { mdPlain } from "../core/format.js";
 import { waitsIn, asksThem, opensAt } from "../core/needs.js";
@@ -45,8 +46,11 @@ export function hushPicks(box, asks) {
 
 /** A link opened th at this message (js/app.js route): the card starts on the question asked there, as the row on the list did, once the list is read. */
 export function askAt(th, post) { WANT.set(th, post); emit({ dock: true }); }
+/** The message that asks is still on its way (the board's older part, or the rest of its words). Its own choices may differ from the list's: drawn first from the list, the rows changed under
+ *  the finger, and a press on Other landed on "Not sure, you decide" (2027-01-01). The card waits for it, as the conversation does; a read that fails ends the wait (store.js, oldtext.js). */
+const coming = (th, id) => { const p = S.byId[id]; return !!id && (p ? !!p.cut && threadFilling(p.th || th) : !S.history && !S.offline); };
 export function askCard(th, asks, { jump }) {
-  if (!asks.length) return null;
+  if (!asks.length || asks.some(a => coming(th, a.id))) return null;
   const want = WANT.get(th), hit = want && asks.find(a => a.id === want || a.x.w.post === want || opensAt(a.x.w) === want);
   if (hit) { AT.set(th, hit.key); WANT.delete(th); }
   const i = Math.max(0, asks.findIndex(a => a.key === AT.get(th))), n = asks.length, { key, id, x } = asks[i], w = x.w, go = d => () => { WANT.delete(th); AT.set(th, asks[(i + d + n) % n].key); emit({ needs: true, dock: true }); };

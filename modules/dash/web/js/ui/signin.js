@@ -81,7 +81,16 @@ const send = async update => {
   try { await act("signin-code", "Sending your code to Claude", () => post("/api/signin/code", { code }), update, "Sent your code to Claude"); } catch (e) { SI.err = e.message; SI.note = ""; }
   update();
 };
-const cancel = async update => { try { await act("signin-cancel", "Cancelling the sign-in", stop, update, "Asked the sign-in to stop"); } catch (e) { SI.err = e.message; } update(); };
+// The box says so at once: until the next look, 1.5 s on, it would show the old link, and a Sign in pressed elsewhere on the page would count as already going.
+const cancel = async update => {
+  const gen = SI.gen;
+  try {
+    await act("signin-cancel", "Cancelling the sign-in", stop, update, "Asked the sign-in to stop");
+    const v = await jget("/api/signin").catch(() => null);
+    if (SI.gen === gen && v && v.state === "cancelled") { SI.v = v; tell(v, update); }
+  } catch (e) { SI.err = e.message; }
+  update();
+};
 
 /** Forget a sign-in that has finished, so an old result doesn't sit on the page. One still under way stays. */
 export function clearSignin() {

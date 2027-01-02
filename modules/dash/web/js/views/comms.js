@@ -9,7 +9,8 @@
 import { lookA, laPinned, laPin, laView, sideTop, sideFoot, laPhone, laDrawer, laDrawerOpen } from "../ui/looka.js";
 import { h, morph, tr, morphInto, lit, titled } from "../core/dom.js";
 import { sideOn } from "../ui/chatlook.js";
-import { S, SYS, can, OUTSIDE, post as apiPost, poll, jget, emit, heldStill, streamDrafts, allPosts, olderMissing, postsMissing } from "../core/store.js";
+import { S, SYS, can, OUTSIDE, post as apiPost, poll, jget, emit, heldStill, streamDrafts, allPosts, olderMissing, postsMissing, mayKeep } from "../core/store.js";
+import { lastHome, keepHome } from "../core/lasthome.js";
 import { simpleOn, plainName, hiveName } from "../core/simple.js";
 import { loadNeedsYou, needsKnown, needsN, needsSplit, needsKinds, needsHref, waitsOn, waitOf, headWait, waitingOn, waitingNow, waitingOlder, queueOn, whatWaits, soonestDay, rowWords, waitHref, opensIn, askedAt, standsIn, putAwayIn, rowForLine } from "../core/needs.js";
 import { workBar, workBarHeld } from "../ui/workbar.js";
@@ -840,6 +841,7 @@ function syncDrafts(c, box) {
   const was = new Map([...L.drafts.children, ...L.early.map(([el]) => el)].map(el => [el.dataset.key, el]));
   let land = L.land && !ds.some(a => a.name === L.land.name && a.draft) ? L.land : null;
   if (land) { L.land = null; if (land.late) land.at = was.has("draft:" + land.name) ? draftPlace(box, was.get("draft:" + land.name)) : null; }   // its draft was held on the screen a while longer: from where it is now
+  const longs = () => box.querySelectorAll('[data-state=draft][data-cont][data-report]').length, had = longs(), mark = !stick && markAt(box);
   const els = ds.map(a => inConversation(th, () => draftMessage(a, was.get("draft:" + a.name))));   // the same scope as message(): a run still writing is named as its posts are
   const keep = new Set(els);
   for (const el of was.values()) if (!keep.has(el)) el.remove();
@@ -851,6 +853,7 @@ function syncDrafts(c, box) {
   const row = land && land.at && !L.pin && !penRow(box) && box.querySelector(`:scope > [data-key="${CSS.escape(land.id)}"]`);
   if (row) { if (!swiping()) toPlace(box, row, land.at); L.stuck = false; L.mark = markAt(box); }
   else if (!heldOpen(box) && stick) { L.stuck = true; if (swiping()) L.owe && L.owe(true); else box.scrollTop = box.scrollHeight; }
+  else if (mark && longs() > had && !swiping()) { L.mark = mark; holdMark(box); }   // a reply under its writer's last one got its name as it grew long: the line being read stays (k5742)
 }
 /** The message drawn just above el in the conversation, or null when something else is (a send on its way, Show older, a fold). */
 function msgBefore(el) {
@@ -905,6 +908,8 @@ function sync(c, ctx) {
       // was: whether the pen was on, when frame() asks before it draws the pen strip
       const onScroll = L.onScroll = was => {
         if (L.box !== box) return;
+        // The list got shorter under a reader who was scrolling up, as when a side panel is in and the chat widens again: the browser pushed it to its end, not they
+        if (!L.stuck && !L.pin && L.mark && box.scrollHeight < L.sh && atEnd(box) && performance.now() - L.up < 1000 && !swiping()) holdMark(box);
         const on = gliding(), still = penStill(box, box.scrollHeight !== L.sh), g = gap(), same = box.scrollHeight === L.sh && box.clientHeight === L.ch; L.gap = same ? g : L.gap < NEAR ? Math.min(L.gap, g) : 0; seen();
         if (on) L.swipe = performance.now();   // a scroll under the finger, or the glide after it
         const end = atEnd(box); if (end) L.endTop = box.scrollTop;
@@ -2916,6 +2921,7 @@ const dockRO = typeof ResizeObserver === "function" ? new ResizeObserver(dockSet
 const watchDock = () => { const n = document.querySelector(".cm-home>.cm-new"); if (dockRO && n !== dockSeen) { if (dockSeen) dockRO.unobserve(dockSeen); dockSeen = n; if (n) dockRO.observe(n); } dockSet(); };
 if (typeof window !== "undefined") window.addEventListener("resize", () => requestAnimationFrame(dockSet));
 const tookArrival = () => { const a = C.arrived; C.arrived = null; return a; };   // once per arrival, as on the home
+const homeKind = () => `${simpleOn() ? "simple" : "full"} ${document.documentElement.lang}`;
 function homePane(ctx) {
   requestAnimationFrame(watchDock);
   const w = can("post"), n = needsN(), local = outFor(null), room = hasRoom(), digest = app();   // n: the one count (core/needs.js), the same as the Chat badge
@@ -2942,6 +2948,9 @@ function homePane(ctx) {
   const dot = () => h("span", { "aria-hidden": "true" }, "\u00b7");
   const line = n || sp.older ? [heads || h("span", null, waits), orders ? [dot(), orders] : null, all] : orders ? [orders] : simpleOn() || S.live.signin?.length || postsMissing() ? null : IB.unread ? "No agent is waiting on you" : "Nothing needs you";   // with a part of the messages missing it can't tell
   const la = digest && lookA(), days = la && settled && S.foci !== undefined ? homeDaysHere() : null;
+  // Until the history is in: the lists as they stood on the last visit, marked with when that was (core/lasthome.js).
+  const old = la && !settled ? lastHome(homeKind(), mayKeep, ctx.update) : null;
+  if (la && settled && !S.offline) keepHome(homeKind(), mayKeep, () => !S.offline && !S.signedOut && !olderMissing() && lookA());
   return h("div", { class: "cm-home", "data-key": "home" },
     w ? h("div", { class: "cm-new", "data-key": "new" },
       h("h1", { class: "cm-home-t" }, "What do you want done?"),
@@ -2950,7 +2959,7 @@ function homePane(ctx) {
       !n && !local.length && allPosts() && ![...S.threads.values()].some(d => d.posts.some(p => p.from === "person")) ? firstJobs() : null,
       local.some(it => it.state !== "failed") ? closeLine() : null,
       local.length ? h("div", { class: "cm-out", "data-key": "out" }, local.map(it => localMessage(it, outActions))) : null) : null,
-    settled ? null : waitsHeld(waitsPx),
+    settled ? null : old ? [h("p", { class: "fmsg", "data-key": "old-from", role: "status" }, "These lists are from your last visit. Reading what's new\u2026", " ", h("span", { class: "meta" }, ago(old.at))), old.nodes] : waitsHeld(waitsPx),
     settled && line ? h("p", { class: "cm-hline", "data-key": "line", "data-needs": n || ow ? "" : null }, line) : null,
     settled && n ? homeNeeds(waitingNow()) : null,
     settled && app() && lookA() ? (b => b && h("div", { class: "only-phone cm-hbrought", "data-key": "hbrought" }, b))(brought()) : null,   // look A's phone hides the side list, the only place it was: Home said nothing waits while an agent had brought something up (2026-11-30)
@@ -2960,7 +2969,7 @@ function homePane(ctx) {
     settled ? homeTip() : null,
     digest && settled ? awayLine() : null,
     digest && settled && !lookA() ? homeFinished() : null,
-    digest && lookA() ? [settled && S.foci && !S.foci.failed ? workBar(S.foci.activity) : null, settled ? oldCards(ctx) : null, settled && S.foci !== undefined ? homeProjects(days) : catchUpHeld()] : fociGrid(ctx, settled),
+    digest && lookA() ? [settled && S.foci && !S.foci.failed ? workBar(S.foci.activity) : null, settled ? oldCards(ctx) : null, settled && S.foci !== undefined ? homeProjects(days) : old ? null : catchUpHeld()] : fociGrid(ctx, settled),
     digest && settled ? homeMoved() : null,   // with the rest: drawn before them, the catch-up pushed it (and the phone list) down when it landed
     settled ? phoneList(days ? DAYS_SAID : new Set()) : null);   // the phone's first load drew the list at once, then moved it a screen down under what waits and the catch-up (2026-11-30)
 }

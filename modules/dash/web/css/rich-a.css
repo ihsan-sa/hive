@@ -92,4 +92,9 @@ html[data-look=a] .rc-fig[data-block=svg] .rc-stage svg{color:var(--ink);fill:cu
 /* a page that isn't open has nothing to collapse */
 html[data-look=a] .rc-fig[data-block=html]:not(:has(iframe)) .rc-tools>[data-fold]{display:none}
 /* the long report's sticky name line sits on the page's own tone, not a lighter band */
-html[data-look=a] .msg[data-report]:not([data-who=me])>.msg-c>.msg-h{background:var(--bg)}
+html[data-look=a] .msg:is([data-report],[data-state=draft]):not([data-who=me])>.msg-c>.msg-h{background:var(--bg)}
+/* under a finger the posted reply's name is 44px tall (look-a.css): the name over a reply being written is as tall (chat.css, k5742) */
+@media (pointer:coarse){
+  html[data-look=a] .msg[data-state=draft]:is([data-report],:not([data-cont]))>.msg-c>.msg-h{min-height:56px;padding-top:22px}
+  html[data-look=a] .msg[data-state=draft]:not([data-cont])>.msg-c>.msg-h{margin:-22px 0 -14px}
+}
