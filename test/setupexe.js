@@ -115,6 +115,8 @@ function whyNotOpen() {
   try { console.log('  the Hive system says:\n' + execFileSync('wsl.exe', ['-d', 'Hive', '-u', 'root', '--', 'sh', '-c', sh], { stdio: ['ignore', 'pipe', 'pipe'], timeout: 60000 }).toString().replace(/\0/g, '').split('\n').map(l => '    ' + l).join('\n')); } catch (e) { console.log(`  wsl -d Hive could not be asked: ${(e.stderr || e.message || '').toString().replace(/\0/g, '').trim().slice(0, 400)}`); }
 }
 const frontPage = (app, at) => app.windows().find(p => at && p.url().split('#')[0] === at);
+// On windows-11-arm the install before this one (test/real.js) ends at Windows' restart, and the app keeps that (run 53337422070).
+const notYet = "Windows hasn't restarted yet";
 async function openFromStart(start, shot) {
   const app = await within(`${shot}: starting ${start.Target}`, _electron.launch({ executablePath: start.Target, args: start.Args ? start.Args.split(/\s+/) : [], env: { ...process.env, HIVE_APP_TEST: '1' } }), 120);
   const page = await ownPage(app);
@@ -123,12 +125,12 @@ async function openFromStart(start, shot) {
   const end = Date.now() + 4 * 60000; let at = '', t = '';
   for (;;) {
     at = await where(); t = await title();
-    if (hiveAt.test(at) || t === 'Set up the Hive' || Date.now() > end) break;
+    if (hiveAt.test(at) || t === 'Set up the Hive' || t === notYet || Date.now() > end) break;
     await sleep(1000);
   }
   fs.mkdirSync('test/shots', { recursive: true });
   await within(`${shot}: screenshot`, (frontPage(app, at) || page).screenshot({ path: `test/shots/${shot}-${process.arch}.png` }), 30).catch(() => { });
-  const reached = hiveAt.test(at) ? `the Hive at ${at}` : t === 'Set up the Hive' ? 'the setup screen (no Hive on this machine)' : '';
+  const reached = hiveAt.test(at) ? `the Hive at ${at}` : t === 'Set up the Hive' ? 'the setup screen (no Hive on this machine)' : t === notYet ? 'the restart screen (test/real.js put WSL on this machine, and it has not restarted)' : '';
   if (!reached) { await within(`${shot}: closing the app`, quit(app), 60).catch(() => { }); whyNotOpen(); throw new Error(`the installed app never showed the Hive or its setup screen (at "${at}", "${t}")`); }
   return { app, reached };
 }
