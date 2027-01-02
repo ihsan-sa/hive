@@ -83,6 +83,8 @@ html[data-look=a][data-theme=dark] .rc-fig[data-block=wavedrom] .rc-stage svg{fi
   html[data-look=a] .msg:not([data-who=me]) .md>.rc-fig:not([data-full]){width:auto;max-width:100%;margin-inline:0}
 }
 html[data-look=a] .rc-fig:not([data-full]) .rc-stage svg{max-width:100%;height:auto}
+/* but a flowchart or a sequence keeps the size figure.js gives it on a phone, where its words can be read, and slides sideways (everyday E571) */
+@media screen{html[data-look=a] .rc-fig[data-block=mermaid]:not([data-full]) .rc-stage svg{max-width:none}}
 /* an svg's own text with no fill set takes the page's ink, so it reads in dark too */
 html[data-look=a] .rc-fig[data-block=svg] .rc-stage svg{color:var(--ink);fill:currentColor}
 /* touch: Full screen sits above the drawing, never on it */

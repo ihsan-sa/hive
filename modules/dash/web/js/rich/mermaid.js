@@ -100,13 +100,24 @@ async function render(src) {
   return svg;
 }
 
+/** A flowchart written sideways, asked for top to bottom; null for anything else. */
+export function turned(src) {
+  const t = src.replace(/^((?:\s*---[ \t]*\n[\s\S]*?\n[ \t]*---[ \t]*\n)?(?:[ \t]*(?:%%[^\n]*)?\n)*[ \t]*(?:flowchart|graph)[ \t]+)(?:LR|RL)\b/, (_, a) => `${a}TD`);
+  return t === src ? null : t.replace(/^([ \t]*direction[ \t]+)(?:LR|RL)\b/gm, (_, a) => `${a}TB`);
+}
+const wide = svg => svg?.viewBox?.baseVal?.width || 0;
+// Every flowchart agents wrote ran sideways, and fitted to a phone its words came out 4 to 6 px high (32 of 32, 2027-01-02). One that would shrink below READABLE is drawn top to bottom, if that is narrower.
+const READABLE = 0.75;   // as in figure.js
+
 export const mermaidFigure = (code, { title }) => figure({
   kind: "mermaid", label: "mermaid", title, src: code, themed: true, reserve: 240,
-  draw: async () => {
+  draw: async ({ lz }) => {
     if (code.length > MAX_TEXT) throw new Error("It's over 50 kB.");
     if ((code.match(/--|==|-\.|\.-/g) || []).length > MAX_EDGES) throw new Error("It has over 500 edges.");
-    const svg = await cleanSvg(await render(code));
+    let svg = await cleanSvg(await render(code));
     if (!svg) throw new Error("It came back empty.");
+    const room = lz.clientWidth, down = room && wide(svg) * READABLE > room - 26 && turned(code);
+    if (down) { const d = await render(down).then(cleanSvg).catch(() => null); if (d && wide(d) < wide(svg)) svg = d; }
     return { svg };
   },
 });

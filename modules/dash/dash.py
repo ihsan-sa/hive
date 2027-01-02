@@ -3131,7 +3131,8 @@ def text(s, width=None):
 SECRET = re.compile(r"-----BEGIN [A-Z ]*PRIVATE KEY-----.*?(?:-----END [A-Z ]*PRIVATE KEY-----|\Z)"
                     r"|(?:gh[pousr]_|github_pat_|xox[abp]-|\bsk-(?:ant|or|proj|svcacct|admin)-)[\w-]+|\bsk-[A-Za-z0-9]{20,}|\bAKIA[0-9A-Z]{16}\b|\bAIza[\w-]{30,}|\b[rs]k_live_\w{8,}|\bxapp-[\w-]{8,}"
                     r"|Bearer\s+[\w.+/=-]{8,}|(?<=://)[^\s/:@\"'<>]{1,80}:[^\s/@\"'<>]{6,}(?=@)"
-                    r"|(?P<label>(?:api[_-]?key|passw(?:or)?d|secret|token)(?:\\{0,7}[\"'])?\s*[=:]\s*(?:\\{0,7}[\"'])?|--(?:api-key|password|secret|token)(?:\s+(?:\\{0,7}[\"'])?|\\{0,7}[\"']\s*,\s*\\{0,7}[\"'](?!--)))[\w.+/=-]{8,}", re.I | re.S)   # \\{0,7}: a quote inside JSON, escaped up to three times; ["--token", "VALUE"] too, but not a list of options
+                    r"|(?P<label>(?:(?:api|access)[_-]?key|passw(?:or)?d|secret|token)(?:\\{0,7}[\"'])?\s*[=:]\s*(?:\\{0,7}[\"'])?|--(?!no-|with-|without-|new-secret\b)(?:[a-z0-9]{1,30}[-_]){0,3}(?:api[-_]?key|access[-_]key|passw(?:or)?d|secret|token)"   # --token, --access-token, --db-password; the Hive's own --new-secret takes no value, nor does gh's --with-token
+                    r"(?:\s+(?:\\{0,7}[\"'])?|\\{0,7}[\"']\s*,(?:\s|\\{1,7}[nrt])*\\{0,7}[\"'](?!(?-i:--[a-z]+(?:-[a-z]+)*)\\{0,7}[\"'])))[\w.+/=-]{8,}", re.I | re.S)   # \\{0,7}: a quote inside JSON, escaped up to three times; ["--token", "VALUE"] too, over lines as well, but not a list of options
 
 
 def redact(s):
@@ -12014,14 +12015,18 @@ class CodexSignIn:
                 if login not in homes: raise ValueError("there's no such Codex login")
                 home = homes[login]
             home.mkdir(mode=0o700, exist_ok=True)
-            self.proc = subprocess.Popen(["codex", "login", "--device-auth"], env=codex_env(home), stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+            apart = None
+            if (home / "auth.json").exists():   # Codex deletes the old sign-in the moment a new one starts: it works in a folder of its own, and watch() moves the new one in
+                apart = home / ".signin"; shutil.rmtree(apart, ignore_errors=True); apart.mkdir(mode=0o700)
+                if (home / "config.toml").is_file(): shutil.copy(home / "config.toml", apart)   # it can say which workspace may sign in
+            self.proc = subprocess.Popen(["codex", "login", "--device-auth"], env=codex_env(apart or home), stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
                                          stderr=subprocess.STDOUT, text=True, errors="replace", start_new_session=True)
             self.st = {"state": "starting", "login": login}
-            self.watcher = threading.Thread(target=self.watch, args=(self.proc,), daemon=True); self.watcher.start()
+            self.watcher = threading.Thread(target=self.watch, args=(self.proc, home, apart), daemon=True); self.watcher.start()
             t = threading.Timer(960, self.stop, args=(self.proc,)); t.daemon = True; t.start()  # the code lasts 15 minutes
         return self.view()
 
-    def watch(self, proc):
+    def watch(self, proc, home, apart):
         for line in proc.stdout:
             text = ANSI.sub("", line)
             with self.lock:
@@ -12034,18 +12039,24 @@ class CodexSignIn:
         CODEX_IN.clear()
         with self.lock:
             if self.proc is not proc: return
-            login = self.st.get("login")
-            if rc != 0 or self.st.get("state") == "cancelled": self.clear_away(login)
-            if self.st.get("state") == "cancelled": return
-            self.st = {"state": "done", "login": login} if rc == 0 else {"state": "failed", "login": login, "error": "Codex's sign-in ended before it finished. Try again."}
-        if rc == 0: sync_accounts()
+            login, ok = self.st.get("login"), rc == 0 and self.st.get("state") != "cancelled"
+            if apart:
+                if ok:
+                    try: (apart / "auth.json").replace(home / "auth.json")
+                    except OSError: ok = False
+                shutil.rmtree(apart, ignore_errors=True)
+            gone = not ok and self.clear_away(login)
+            if self.st.get("state") != "cancelled":
+                self.st = {"state": "done", "login": login} if ok else {"state": "failed", "login": login, "error": "Codex's sign-in ended before it finished. Try again."}
+        CODEX_IN.clear()
+        if ok or (gone and login in config_providers()): sync_accounts()
 
     LEFT = {"log", "log/codex-login.log", "auth.lock", "auth.json.lock"}   # what codex 0.180 itself leaves when nobody signed in
 
     def clear_away(self, login):
-        """After a sign-in that came to nothing: an added login's folder goes if it is empty, and is put aside, as in remove(), if it holds only LEFT. Never ~/.codex."""
+        """After a sign-in that came to nothing: an added login's folder goes if it is empty, and is put aside, as in remove(), if it holds only LEFT. Never ~/.codex. True if it went."""
         home = HOME / f".{login}"
-        if login == "codex" or home.is_symlink(): return
+        if login == "codex" or home.is_symlink(): return False
         try:
             has = {p.relative_to(home).as_posix() for p in home.rglob("*")}
             if not has: home.rmdir()
@@ -12053,6 +12064,7 @@ class CodexSignIn:
                 aside = STATE / "removed"; aside.mkdir(parents=True, exist_ok=True); aside.chmod(0o700)
                 home.rename(aside / f"{login}-{time.time_ns()}")
         except OSError: pass
+        return not home.exists()
 
     def stop(self, proc):
         if proc.poll() is None:

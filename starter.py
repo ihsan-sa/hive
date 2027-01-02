@@ -2292,6 +2292,10 @@ def end_unread(st, r):
         log(event="end_unread_plain", name=r["name"], why=f"{type(e).__name__}: {e}"[:300])
         st.setdefault("resume", {})[r["name"]] = {**r, "wait": True, "why": "end_unread", "reset": 0}
 
+def note_alarm(r):
+    """Puts the wake-up a run had set itself on its record, as the run ends before it came: its resume entry is made from that record, and the next run is told."""
+    if "alarm" not in r and (a := own_wake.alarm(r.get("out"))): r["alarm"] = a
+
 def _running(st, by_hand, ended_files):
     alive, told, stopped = {}, {}, []
     cause = {}  # name -> what the starter did to it this pass, for its end event
@@ -2327,19 +2331,19 @@ def _running(st, by_hand, ended_files):
         move = not gone and st is not None and (out_of_room(cfg(), r.get("login"), st.get("limits")) or (cfg().get("line_stop") and not line_exempt(r) and line_over(cfg(), r.get("login")))) \
             and finished_but_alive(r, min(60, grace)) and only_waiters(r["pid"])
         if gone: pass
-        elif move or (finished_but_alive(r, g) and not working(r, g)):
-            bg = bg_tasks(r.get("out", ""))
+        elif move or (finished_but_alive(r, g) and not working(r, g) and not own_wake.asleep(r.get("out"), time.time())):   # asleep until its own wake-up, up to an hour off: that one comes back by itself
+            bg = bg_tasks(r.get("out", "")); note_alarm(r)
             log(event="reaped", name=r["name"], session=r["session"], pid=r["pid"], bg=bg, move=move)
             cause[r["name"]] = "moved" if move else "reaped"
             kill_tree(r["pid"])
             if c: c.wait(timeout=10)
             if not move: reap_hist[r["name"]] = ((reap_hist.get(r["name"], (0, 0))[0] + 1) if g > grace or time.time() - reap_hist.get(r["name"], (0, 0))[1] < 10800 else 1, time.time())
-            if st is not None and (bg or move):  # it may have been waiting on something: resume it so it can look
-                st.setdefault("resume", {})[r["name"]] = {**r, "session": session_of(r), "reset": 0, "reaped": bg or ["(none listed)"], "move": move, "quiet": g}
+            if st is not None and (bg or move or r.get("alarm")):  # it may have been waiting on something: resume it so it can look
+                st.setdefault("resume", {})[r["name"]] = {**r, "session": session_of(r), "reset": 0, "reaped": bg or ["(none)" if r.get("alarm") else "(none listed)"], "move": move, "quiet": g}
             work.pop(r["name"], None)
         elif st is not None and (ps := waiting_posts(st, r)):
             step = open_command(r) if any(p.get("supersede") for p in ps) else None   # stopped mid-command: the command runs on, and the resumed run is told
-            shells = release_shells(r["pid"])
+            shells = release_shells(r["pid"]); note_alarm(r)
             log(event="woken", name=r["name"], session=r["session"], pid=r["pid"], posts=[p["id"] for p in ps], shells=shells, **({"yielded": "compacting"} if r.get("yielded") else {}))
             cause[r["name"]] = "woken"
             if c: c.wait(timeout=10)
@@ -2359,7 +2363,7 @@ def _running(st, by_hand, ended_files):
             if st is not None: st.setdefault("end_tries", {})[tried] = st.get("end_tries", {}).get(tried, 0) + 1
             if st is None or st["end_tries"][tried] >= END_TRIES: ended_files.append((f, r))
             children.pop(r["name"], None)
-            rc = c.returncode if c else None
+            rc = c.returncode if c else None; note_alarm(r)
             hit = limit_hit(r.get("out"))
             authed = auth_hit(r.get("out")) is not None
             died = None if hit or authed else died_unfinished(r.get("out"))
@@ -2529,6 +2533,26 @@ def started_on(name, to):
     try: return json.loads((RUN / f"{name}.json").read_text()).get("login") or to
     except (OSError, ValueError, AttributeError): return to
 
+def signed_name(login):
+    """Which account, for the "Signed in again" post, when there is more than one. The post of 2027-01-01 named none, so the run that refreshes the
+    status bars kept "sign cc2 in again" there, and the app asked the person for it 11 hours after they had done it."""
+    try: return f": {account_name(login)}" if len(cfg().get("logins", [])) > 1 else ""
+    except Exception: return ""   # no config to read: the post matters more than the name
+
+SIGN_IN_ASK = re.compile(r"Needs the person:\W*(?:please )?(?:sign|log)\b.*\bin\b", re.I)
+
+def bar_signed_in(st, login):
+    """A login works again: the starter thread's status bar stops asking the person to sign it in. Only when the bar's last line opens with that
+    ask and names this account, and no other one that is still signed out."""
+    try:
+        b = last_bar("starter"); lines = str((b or {}).get("text") or "").rstrip().splitlines()
+        if not lines or not SIGN_IN_ASK.match(lines[-1]): return
+        named = lambda l: re.search(rf"(?<![\w-]){re.escape(account_name(l))}(?![\w-])", lines[-1], re.I)
+        if not named(login) or any(named(l) for l in st.get("auth_told", {}) if l != login): return
+        set_bar("starter", "\n".join(lines[:-1] + [f"Done: {account_name(login)} is signed in again."]), "signed-in")
+        log(event="sign_in_ask_closed", login=login)
+    except Exception as e: log(event="sign_in_ask_error", why=f"{type(e).__name__}: {e}"[:200])   # lifting the hold matters more than the bar
+
 def auth_back(st, login):
     """A rejected login works again: lift its hold, and the runs that waited on it carry on now."""
     a = st.get("auth_told", {}).pop(login, None)
@@ -2537,9 +2561,10 @@ def auth_back(st, login):
     back = [r for r in st.get("resume", {}).values() if r.get("why") == "login" and r.get("login") == login]
     for r in back: r["reset"] = 0
     log(event="login_back", login=login, agents=[r["name"] for r in back])
+    bar_signed_in(st, login)
     if a and a.get("told"):
         st.setdefault("auth_before", {})[login] = time.time()   # rejected again soon after: auth_watch names the one-year sign-in
-        post((f"Signed in again. {f'{len(back)} agents carry on.' if len(back) > 1 else '1 agent carries on.'}" if back else "Signed in again.") + alert_pointer(), [])
+        post((f"Signed in again{signed_name(login)}. {f'{len(back)} agents carry on.' if len(back) > 1 else '1 agent carries on.'}" if back else f"Signed in again{signed_name(login)}.") + alert_pointer(), [])
 
 def answered(out):
     """Whether Claude has answered this run: its stream's first real reply. A rejected run writes only a made-up assistant line ("<synthetic>") and its
@@ -4974,7 +4999,7 @@ def reaped_text(c, name, reaped, thread, extra=(), moved=False, quiet=None):
             f"Check `hive read --thread {thread}` for anything new first. If you were done, just stop."
             + (f" Posts for you that came in meanwhile: {', '.join(extra)} (`hive read` them)." if extra else ""))
 
-def start(c, name, posts, login, resume=None, reaped=None, extra=(), moved=False, lost=False, woken=None, all_since=None, slept=None, heir_of=None, why=None, quiet=None, nxt=None, stopped=False, rewake=None, person_ask=None, unkept=None, theirs=None, again=None):
+def start(c, name, posts, login, resume=None, reaped=None, extra=(), moved=False, lost=False, woken=None, all_since=None, slept=None, heir_of=None, why=None, quiet=None, nxt=None, stopped=False, rewake=None, person_ask=None, unkept=None, theirs=None, again=None, alarm=None):
     kind = "warden" if is_warden(name) else "agent"
     if person_ask is None: person_ask = person_asked((woken or {}).get("posts")) if rewake else person_asked(posts)   # run_asked reads it
     if theirs is None: theirs = for_person(c, {}, name, posts)
@@ -4997,6 +5022,7 @@ def start(c, name, posts, login, resume=None, reaped=None, extra=(), moved=False
     wire_deny(c)
     wire_precompact(c)
     wire_cite(c)
+    wire_timer(c)
     wire_prewait(c)
     wire_listen(c)
     wire_skill_list(c)
@@ -5074,7 +5100,7 @@ def start(c, name, posts, login, resume=None, reaped=None, extra=(), moved=False
                                        "so nothing tells you when they end: check their output files. ")
     elif resume and woken:
         new = "; ".join(f"{p['id']} in thread {p.get('thread', p['id'])}, from {p.get('from')}" for p in woken["posts"])
-        prompt = (f"You had ended your turn and were parked on a background shell, which can't receive posts, so the starter restarted you to hand you these: {new}. "
+        prompt = (f"You had ended your turn and were {'asleep until a wake-up you had set yourself' if alarm and not woken['shells'] else 'parked on a background shell'}, which can't receive posts, so the starter restarted you to hand you these: {new}. "
                   f"Read them with `hive read --thread <thread>` and answer them first, in those threads. ")
         prompt += (f"Your background shells were NOT killed and keep running, in the heavy queue too: {json.dumps(woken['shells'])}. They are no longer your children, so "
                    "nothing tells you when they end. If you still need a result, then start a background waiter with a time limit "
@@ -5093,6 +5119,7 @@ def start(c, name, posts, login, resume=None, reaped=None, extra=(), moved=False
         prompt = (resume_why(why, nxt, stopped) + " Continue where you left off "
                   f"(check `hive read --thread {first.get('thread', first['id'])}` for anything new first)."
                   + (f" Posts for you that came in while you waited: {', '.join(extra)} (`hive read` them; they won't wake you again)." if extra else ""))
+    if resume and alarm: prompt += own_wake.lost_note(alarm, name, time.time())
     # Fresh starts only: over 3 days (to 2026-11-06) pointers in a first prompt got a strict follow-up (kb open or a read of the note) 50% of the time,
     # on a resume wake 11% (5 of 44), by hook 21% (hive-meta recall-measure.md). The hook (inbox.recall_note) still delivers them mid-run.
     if kind != "warden" and not asked and not resume:
@@ -6074,6 +6101,18 @@ def wire_cite(c):
         s.setdefault("hooks", {}).setdefault("PreToolUse", []).append({"matcher": "Bash", "hooks": [{"type": "command", "command": cmd, "timeout": 10}]})
         f.write_text(json.dumps(s, indent=2) + "\n")
 
+def wire_timer(c):
+    """Make sure each login's settings.json runs bin/cc-timer-hook before CronCreate: that timer dies with the agent's process, so the call is turned away with the hive remind line."""
+    cmd = CORE / "bin/cc-timer-hook"
+    if not cmd.exists(): return
+    for f in own_settings(c):
+        f.parent.mkdir(parents=True, exist_ok=True)
+        try: s = json.loads(f.read_text()) if f.exists() else {}
+        except ValueError: continue
+        if "cc-timer-hook" in json.dumps(s.get("hooks", {})): continue
+        s.setdefault("hooks", {}).setdefault("PreToolUse", []).append({"matcher": "CronCreate", "hooks": [{"type": "command", "command": str(cmd), "timeout": 10}]})
+        f.write_text(json.dumps(s, indent=2) + "\n")
+
 def wire_prewait(c):
     """With config.json "prewait_note": "on", make sure each login's settings.json runs bin/cc-prewait-hook before a Bash or Agent
     call: a long foreground call started while the person is talking to the agent is sent back once with a run_in_background
@@ -6728,6 +6767,7 @@ def main():
     wire_deny(cfg())
     wire_precompact(cfg())
     wire_cite(cfg())
+    wire_timer(cfg())
     wire_prewait(cfg())
     wire_listen(cfg())
     wire_skill_list(cfg())
@@ -7003,7 +7043,7 @@ def main():
             try: start(c, n, [{"id": r["post"], "thread": r.get("thread"), "from": r.get("from"), "model": model, **({"fallback": r["fallback"]} if pv and r.get("fallback") else {})}], to,
                   resume=r["session"], reaped=r.get("reaped"), extra=[p["id"] for p in waiting], moved=r.get("move", False), lost=r.get("lost", False), quiet=r.get("quiet"),
                   woken={"shells": r["shells"], "posts": waiting, "step": r.get("step"), "yielded": r.get("yielded")} if "shells" in r else None, all_since=r.get("all_since") or r.get("at"), why=r.get("why"), nxt=r.get("next"), stopped=bool(r.get("stopped")), unkept=r.get("unkept"),
-                  rewake=rewake_of(r), person_ask=bool(r.get("asked") or pa or person_asked(waiting) or run_asked(r)), theirs=theirs,   # let through for the person: not stopped as a leak
+                  alarm=r.get("alarm"), rewake=rewake_of(r), person_ask=bool(r.get("asked") or pa or person_asked(waiting) or run_asked(r)), theirs=theirs,   # let through for the person: not stopped as a leak
                   again={"entry": {**{k: v for k, v in r.items() if k not in ("again", "chat_known", "noted", "stopped_at")}, **({"asked": True} if pa else {})}, "posts": waiting})   # for put_back, if this start fails (then its thread is told anew that it waits)
             except Exception as e:   # it waits as before, and the others start
                 if not runs_now(n):

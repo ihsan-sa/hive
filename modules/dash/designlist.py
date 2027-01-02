@@ -1204,11 +1204,11 @@ def docs(name):
             elif p.lower().endswith(WORDS): d.update(path=f"projects/{mg[2]}/{p}", ref=mg[0])
             else: d["path"] = None
             out.append(d)
-        at = {}   # which inputs have a result kept beside them; each folder is read once
+        at = {}   # which inputs have a result; each folder is read once
         for d in out:
             if d["kind"] == "deck" and d["path"] and "ref" not in d:
                 f = D.HOME / d["path"]; k = f.parent
-                if k not in at: at[k] = simdata.results(k, str)   # only whether there is one
+                if k not in at: at[k] = simdata.results(k, str, D.HOME / "projects")   # only whether there is one
                 if f.stem in at[k]: d["result"] = True
         r = {"project": name, "docs": sorted(out, key=lambda d: -d["t"]), "left": sorted(lost)}
         with _L: _DOCS[name] = (time.monotonic(), r)
@@ -1235,7 +1235,7 @@ def _put_by(name, fam, r):
 
 def _last(name):
     """The list a project had before the app was started, or None: when it is over a day old, when one of the project's copies is gone or belongs to
-    another repo now, when it is of another FORM, or when it names a file that may not be shown any more. A copy made since is no reason: the read that runs finds it. Only kept() uses it, while the first read runs."""
+    another repo now, when it is of another FORM, or when it names a file that may not be shown any more. A copy made since is no reason: the read that runs finds it. Only kept() and _stand() use it, while the first read runs."""
     try:
         fam = families().get(name); d = json.loads(_list(name).read_text()) if fam else None
         if not d: return None
@@ -1547,9 +1547,11 @@ def _now(f, ref, rev):
 
 def _stand(s, rel, ref, ok, real):
     """A state (D.state, _now), and with a board or its schematic whose newest schematic is in another version (_sheet): that one as sheet, and a sig that changes with it
-    too. As the project was last read: an open viewer asks every few seconds. Only for the version that opens: an older copy somebody went back to keeps its own."""
+    too. As the project was last read: an open viewer asks every few seconds. Only for the version that opens: an older copy somebody went back to keeps its own.
+    Just after a start that is the list on disk (_last), for a board nobody saved since; the read newer() starts corrects it."""
     c = canon(rel, soon=True) if s and rel.endswith((".kicad_pcb", ".kicad_sch")) else None
     with _L: k = _OUT.get(c[0]["name"]) if c else None
+    if c and not k: r = _last(c[0]["name"]); k = (0, r) if r and s["t"] <= r["at"] else None
     sh = k and next((d["sheet"] for d in k[1]["designs"] if d.get("sheet") and d["path"][:-10] == rel[:-10] and d.get("ref", "") == ref), None)
     if not sh: return s
     try: its = D.state(find(lambda k: sh.get(k) or "", ok, real)[1], sh.get("ref", ""))
@@ -1577,10 +1579,11 @@ def serve(what, arg, ok, real, cad, clean=None):
     """The answer to one question of the viewer's or the list's: something to send as JSON, or a Path to send as a file. arg(name): the
     page's words. ok, real: dash.py's own rules for which names and files may be shown. cad: cad.py. clean: its redaction."""
     if what == "projects": r = projects(); return {**r, "projects": [p for p in r["projects"] if ok(["projects", *p["project"].split("/")]) and ok(p["newest"]["path"].split("/"))]}
-    if what == "designs" and arg("deck"):   # the result kept beside a simulation's input, {} when there is none
-        f = real(arg("deck")); r = simdata.results(f.parent, clean).get(f.stem) if f and f.suffix.lower() == ".cir" else None
-        if not r or not real(rel := arg("deck").strip("/").rpartition("/")[0] + "/" + r["file"]): return {}
-        return {**r, "path": rel, "older": _saved(f) > _saved(f.with_name(r["file"])) + 60}
+    if what == "designs" and arg("deck"):   # the result of a simulation's input, kept beside it or in its board's reports/, {} when there is none
+        f = real(arg("deck")); r = simdata.results(f.parent, clean, (D.HOME / "projects").resolve()).get(f.stem) if f and f.suffix.lower() == ".cir" else None
+        rel = os.path.normpath(arg("deck").strip("/").rpartition("/")[0] + "/" + r["file"]) if r else ""; g = real(rel) if r else None
+        made = lambda f: min(_saved(f), f.stat().st_mtime)   # one saved, run and then committed wasn't changed after the run; a checkout made since is no change either
+        return {**r, "file": g.name, "path": rel, "older": made(f) > made(g) + 60} if g else {}
     if what == "designs" and arg("docs"):   # a project's reports and papers, asked apart from its designs: the first read of a big repo takes seconds
         r = docs(arg("project")); return {**r, "docs": [d for d in r["docs"] if ok(["projects", *d["main"].split("/")]) and ok((d["path"] or "projects").split("/"))], "left": [n for n in r["left"] if ok(["projects", *n.split("/")])]}
     if what == "designs":

@@ -6,7 +6,12 @@ A release can ship several times a day. A Hive installs each one as soon as it's
 
 ## Smaller fixes, 2027-01-02
 
+- A flowchart in the chat is now big enough to read on a phone. One that runs sideways and would shrink too far is drawn from top to bottom. A very wide one slides sideways.
+- An agent that sets itself an alarm, to check something once an hour for example, is no longer stopped after 15 quiet minutes. Before, it never came back to the job.
+- On a project page and on Agents and usage, two orders made in the same second now each have their own line. Before, only one of them showed.
+- On Overview, a project's line says first how it stands. In the colour on the right you now only see what holds up work: orders and questions that can wait are grey. A Claude account you switched off no longer asks you to sign in.
 - When you press a file and the chat slides to it, the chat no longer jumps back to where you were if something in it changes size on the way.
+- After you sign a Claude account in again, the app stops asking you to. The message that says you're signed in names the account.
 
 ## Smaller fixes, 2027-01-01
 

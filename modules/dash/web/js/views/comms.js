@@ -909,8 +909,8 @@ function sync(c, ctx) {
       const onScroll = L.onScroll = was => {
         if (L.box !== box) return;
         // The list got shorter under a reader who was scrolling up, as when a side panel is in and the chat widens again: the browser pushed it to its end, not they
-        if (!L.stuck && !L.pin && L.mark && box.scrollHeight < L.sh && atEnd(box) && performance.now() - L.up < 1000 && !swiping()) holdMark(box);
-        const on = gliding(), still = penStill(box, box.scrollHeight !== L.sh), g = gap(), same = box.scrollHeight === L.sh && box.clientHeight === L.ch; L.gap = same ? g : L.gap < NEAR ? Math.min(L.gap, g) : 0; seen();
+        const put = !L.stuck && !L.pin && L.mark && box.scrollHeight < L.sh && atEnd(box) && performance.now() - L.up < 1000 && !swiping(); if (put) holdMark(box);   // put back less than 60 px off the end: the resize below keeps that gap (L.gap)
+        const on = gliding(), still = penStill(box, box.scrollHeight !== L.sh), g = gap(), same = box.scrollHeight === L.sh && box.clientHeight === L.ch; L.gap = same || put ? g : L.gap < NEAR ? Math.min(L.gap, g) : 0; seen();
         if (on) L.swipe = performance.now();   // a scroll under the finger, or the glide after it
         const end = atEnd(box); if (end) L.endTop = box.scrollTop;
         L.stuck = end || (L.stuck && (still || (!(performance.now() - L.hand < 1000) && !swiping())));   // only the reader unsticks it: a scroll the browser makes when a message reflows late (a chart, code) keeps the end; a swipe off it does, however long the finger rested first

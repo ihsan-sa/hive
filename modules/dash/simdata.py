@@ -669,9 +669,29 @@ def diff(fa, fb, cad=None):
     return {"v": VERSION, "kind": "seriesdiff", "changes": rows[:200], "count": len(rows), "more": max(0, len(rows) - 200), "same": same, "notes": notes}
 
 
-def results(folder, clean):
-    """What simulations left as text beside their inputs: {the input's name without .cir: {file, text}}. Read are <name>.report.json, and the part about that
-    input in an out*.txt or result*.txt: what stands under "== <name>", or the lines that begin with its name or tell of <name>.cir.
+def _reported(up, folder):
+    """A board's own report of its simulations, <board>/reports/sim.json: [(an input in folder, its part of the report)]. An input is named by its path,
+    written from the board or from a folder above it, with either slash. When the whole path
+    leads to a file from the board, it is that one and no namesake. Only a name alone, from a run in the inputs' folder, is taken to be kicad/sims."""
+    p = up / "reports/sim.json"
+    if p.is_symlink() or p.parent.is_symlink() or not p.is_file() or p.stat().st_size >= 1 << 20: return None, []
+    rep = json.loads(p.read_text(errors="replace")); here = folder.relative_to(up).parts; got = []
+    for b in rep["testbenches"]:
+        *at, n = str(b.get("cir") or "").replace("\\", "/").removeprefix("./").split("/"); at = at or ["kicad", "sims"]
+        if n.endswith(".cir") and ".." not in at and tuple(at[len(at) - len(here):]) == here and (up.joinpath(*at) == folder or not up.joinpath(*at, n).is_file()): got.append((n[:-4], b))
+    return rep, got
+
+
+def _told(rep, n, b, row):
+    """What a report says of one input: how it went, which limit it broke, then the numbers."""
+    mine = [str(v["msg"]).removeprefix(f"{n}.cir: ") for v in rep.get("violations") or [] if isinstance(v, dict) and v.get("msg") and str(v.get("testbench") or "").removesuffix(".cir") == n]
+    return [str(b.get("status", "")), *mine, *(row(k, v) for k, v in (b.get("measures") or {}).items())]
+
+
+def results(folder, clean, top=None):
+    """What simulations left as text for the inputs in a folder: {the input's name without .cir: {file, text}}, file as seen from the folder.
+    Beside them are read <name>.report.json, and the part about that input in an out*.txt or result*.txt: what stands under "== <name>", or the lines that begin with its name or tell of <name>.cir.
+    An input with none of those has its part of the nearest reports/sim.json above it (_reported), looked for below top and no higher than its repo.
     clean hides keys, as in the file itself: before a line is taken apart, since the words that give a key away may not stand beside it after that."""
     out = {}; row = lambda k, v: "  {0:<16} {2}".format(*clean(f"{k}: {v}").partition(": "))
     try:
@@ -682,10 +702,9 @@ def results(folder, clean):
         try:
             t = Path(e.path).read_text(errors="replace"); got = {}
             if e.name.endswith(".json"):
-                rep = json.loads(t); broken = [v for v in (rep.get("violations") or []) if isinstance(v, dict) and v.get("msg")]
+                rep = json.loads(t)
                 for b in rep["testbenches"]:
-                    n = str(b.get("cir") or b["name"]).removesuffix(".cir"); mine = [str(v["msg"]).removeprefix(f"{n}.cir: ") for v in broken if str(v.get("testbench") or "").removesuffix(".cir") == n]
-                    got[n] = [str(b.get("status", "")), *mine, *(row(k, v) for k, v in (b.get("measures") or {}).items())]   # which limit it broke, before the numbers
+                    n = str(b.get("cir") or b["name"]).removesuffix(".cir"); got[n] = _told(rep, n, b, row)
             else:
                 on = None
                 for l in clean(t).splitlines():
@@ -698,6 +717,14 @@ def results(folder, clean):
         except (OSError, ValueError, KeyError, TypeError, AttributeError, RecursionError): continue
         for n, ls in got.items():
             if n in names and n not in out and any(ls): out[n] = {"file": e.name, "text": clean(textwrap.dedent("\n".join(ls)))[:20000]}
+    folder = below = Path(folder)
+    for i, up in enumerate(folder.parents[:5], 1):   # the folder itself isn't asked: of a path that ends in it only the name is left to compare
+        if not top or top not in up.parents or not names - set(out) or (below / ".git").exists(): break
+        below = up
+        try: rep, got = _reported(up, folder); got = [(n, _told(rep, n, b, row)) for n, b in got if n in names and n not in out]
+        except (OSError, ValueError, KeyError, TypeError, AttributeError, RecursionError): got = []
+        for n, ls in got:
+            if any(ls): out[n] = {"file": "../" * i + "reports/sim.json", "text": clean(textwrap.dedent("\n".join(ls)))[:20000]}
     return out
 
 

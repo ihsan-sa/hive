@@ -1,0 +1,22 @@
+#!/usr/bin/env python3
+"""PreToolUse hook on CronCreate, for the Hive's agents: a timer set inside Claude Code is kept in that one process, and an agent's process ends with its turn,
+so the timer never went off and nobody was told (real program, 2027-01-02). The call is turned away each time, with the hive remind line that does the same.
+Anything it can't read, and a session that isn't an agent's (no HIVE_NAME), lets the call through."""
+import json, os, re, shlex, sys
+
+def refuse(d, env=os.environ):
+    name = env.get("HIVE_NAME") or ""
+    given = d.get("tool_input")
+    if d.get("tool_name") != "CronCreate" or not name or env.get("HIVE_DOOR") or not isinstance(given, dict): return None
+    to = name if re.fullmatch(r"[\w-]+", name) else "YOUR-NAME"
+    cron = " ".join(str(given.get("cron") or "").split())
+    if given.get("recurring") is False: line = f'hive remind at WHEN "what to do then" --to {to}   (WHEN: +30m, +2h or HH:MM)'
+    else: line = f'hive remind every {shlex.quote(cron) if re.fullmatch(r"[0-9*,/ -]+", cron) else chr(34) + "M H DOM MON DOW" + chr(34)} "what to do each time" --to {to}'
+    return (f"This timer would never go off: it lives in this process, and the process ends when your turn does. Set it with\n  {line}\nIt posts in your thread when it is due and wakes you, with your memory. `hive remind rm ID` ends it. "
+            f"Every 15 minutes is the most often it goes. To be woken as soon as something is ready: hive remind at +2h \"what to do then\" --to {to} --if \"CHECK\", which runs CHECK every 2 minutes.")
+
+if __name__ == "__main__":
+    try: why = refuse(json.load(sys.stdin))
+    except Exception: why = None
+    if why: print(why, file=sys.stderr)
+    sys.exit(2 if why else 0)

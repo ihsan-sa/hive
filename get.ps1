@@ -430,7 +430,8 @@ ln -sf /dev/null /etc/systemd/system/wsl-pro.service
     "}"
   )
   # A PC whose rules refuse script files keeps the plain process. No quotes in it: it goes into a shortcut and into a script.
-  $keep = '--headless powershell.exe -NoProfile -ExecutionPolicy Bypass -Command try { & $env:LOCALAPPDATA\Hive\bin\hive-keep.ps1 } catch { ' + $stay + ' }'
+  # PowerShell by its full path: started from a window whose PATH has lost its folder, the loop never came up, with the old one already stopped.
+  $keep = '--headless ' + (Join-Path $env:windir 'System32\WindowsPowerShell\v1.0\powershell.exe') + ' -NoProfile -ExecutionPolicy Bypass -Command try { & $env:LOCALAPPDATA\Hive\bin\hive-keep.ps1 } catch { ' + $stay + ' }'
   try { Set-Content -Encoding ASCII (Join-Path $bin 'hive-keep.ps1') $keepBody } catch { $keep = '--headless ' + $stay }
   $conhost = Join-Path $env:windir 'System32\conhost.exe'
   # A shortcut is saved under a plain path and then copied into place: Windows' shortcut maker can't write to a path with

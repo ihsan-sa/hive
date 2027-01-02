@@ -1744,6 +1744,7 @@ def cmd_wait(a):
             if isinstance(p, dict) and str(p.get("from", "")).lower() != me and \
                ((mine and p.get("thread") == mine) or ((a.until or not a.thread) and who in names(p.get("to")))): out.append(p)
         return out
+    cond = pgrep_past_self(a.until) if a.until else None
     early = loading()
     while True:
         if (got := early + new()):
@@ -1754,7 +1755,7 @@ def cmd_wait(a):
             sys.exit(2)
         if a.until:
             try:
-                r = subprocess.run(a.until, shell=True, capture_output=True, text=True, timeout=max(5, min(300, end - time.time())))
+                r = subprocess.run(cond, shell=True, capture_output=True, text=True, timeout=max(5, min(300, end - time.time())))
                 if r.returncode == 0:
                     if r.stdout.strip(): print(r.stdout.rstrip()[-2000:])
                     return
@@ -1765,6 +1766,15 @@ def cmd_wait(a):
     # were followed at once by another).
     if lim: print(f"{'condition not met' if a.until else 'no post'} after {lim:.0f} s. Your commands are cut at {int(os.environ['BASH_MAX_TIMEOUT_MS']) // 60000} minutes, so this wait stopped short of its {full:.0f} s: run the same wait again, in the foreground"); sys.exit(1)
     print(f"{'condition not met' if a.until else 'no post'} before the timeout" + (wait_over(me, mine) if a.until and me not in ("", "person") and a.timeout >= 300 else "")); sys.exit(1)
+
+def pgrep_past_self(cmd):
+    """CMD with a pgrep that skips its own callers. `hive wait --until "! pgrep -f 'x.py run'"` never came true: this process, the shell it
+    starts and the agent's shell all have the pattern on their command line (two waits sat 3 min past their job's end on 2027-01-01; the
+    cite hook mends only loops). A pgrep without --ignore-ancestors (macOS, procps 3) is left as it is."""
+    if "pgrep" not in cmd: return cmd
+    try: have = "--ignore-ancestors" in subprocess.run(["pgrep", "--help"], capture_output=True, text=True, timeout=5).stdout
+    except (OSError, subprocess.TimeoutExpired): have = False
+    return 'pgrep() { command pgrep --ignore-ancestors "$@"; }\n' + cmd if have else cmd
 
 def wait_limit(timeout):
     """The seconds a wait of 600 or less may take when the run's commands are moved to the background sooner than that (BASH_MAX_TIMEOUT_MS,
