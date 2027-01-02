@@ -2,6 +2,26 @@ name: mac-keep
 on: {push: {branches: [test-mac-keep]}}
 permissions: {contents: read}
 jobs:
+  repair:
+    if: contains(github.event.head_commit.message, '[repair]')
+    strategy: {fail-fast: false, matrix: {os: [macos-15, macos-15-intel]}}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    steps:
+    - uses: actions/setup-python@v5
+      with: {python-version: '3.14'}
+    - name: run the three command blocks of the public page, in order, in an empty folder
+      run: |
+        sw_vers; python3 --version; git --version
+        curl -fsSL https://raw.githubusercontent.com/ihsan-sa/hive/v2/examples/repair/README.md > "$RUNNER_TEMP/page.md"
+        cd "$RUNNER_TEMP"
+        awk '/^```bash/{n++;f=1;next} /^```/{f=0} f{print > ("block" n ".sh")}' page.md
+        mkdir empty; cd empty
+        for n in 1 2 3; do echo "== block $n"; cat ../block$n.sh; time bash -eo pipefail ../block$n.sh 2>&1 | tee ../out$n; done
+        grep -q '132 bugs planted: 441 of 944 tests failing' ../out1
+        grep -q '441 of 944' ../out2
+        grep -q '^0 of 944 tests failing' ../out3
+        echo "repair page: ok"
   probe:
     if: contains(github.event.head_commit.message, '[probe]')
     runs-on: macos-15-intel
