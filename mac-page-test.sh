@@ -12,7 +12,7 @@ if [ "$KIND" = old ]; then sed 's/rm -f "$T"; reach; notice; exit 0; }/rm -f "$T
 sed -i '' 's|<THIS-SITE>|https://hivelab.ca|g' page.sh remove-mac.sh; ! grep -q 'THIS-SITE' page.sh || { say 'FAIL  the site is not filled in'; exit 1; }
 line() { HIVE_VOICE=0 HIVE_MAC_TEST=1 HIVE_REPORT=0 HIVE_FROM_APP=1 perl -e 'alarm shift; exec @ARGV' 1080 sh page.sh; }
 line > install.log 2>&1 || { say "first try failed: $(tail -n 2 install.log | tr '\n' ' ')"; pkill -f "$D/lima"; sleep 3; "$L" delete -f hive; line > install.log 2>&1; }; rc=$?
-ok $rc "the install line"; [ $rc = 0 ] || { tail -n 30 install.log; exit 1; }
+ok $rc "the install line"; [ $rc = 0 ] || { tail -n 30 install.log | grep -v 'login#'; exit 1; }
 URL=$(sed -n 's|.*\(http://localhost:[0-9]*/\).*|\1|p' install.log | tail -n 1)
 up() { curl -s -o /dev/null -m 5 "${URL}login"; }
 wait_up() { t0=$(date +%s); while [ $(( $(date +%s) - t0 )) -lt "$1" ]; do up && { took=$(( $(date +%s) - t0 )); return 0; }; sleep 3; done; took=never; return 1; }
