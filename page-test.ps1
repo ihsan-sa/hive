@@ -50,7 +50,7 @@ $base = "$a" -replace '/login.*', ''; $port = ([uri]$base).Port; Write-Host "pag
 if (-not (Back 'before' 60)) { Write-Host 'RESULT the page never answered before the fault'; exit 1 }
 Show-State 'before'
 if ($Fault -eq 'relay') {
-  $r = Relays; if (-not $r.Count) { Write-Host 'RESULT no wslrelay.exe to kill'; exit 1 }
+  $r = @(Relays); if (-not $r.Count) { Write-Host 'RESULT no wslrelay.exe to kill'; exit 1 }
   $r | ForEach-Object { Write-Host "   killing $($_.ProcessId): $($_.CommandLine)"; Stop-Process -Id $_.ProcessId -Force }
   Start-Sleep 2; Write-Host "RESULT just after the kill | page: $(Code)"
 } else {
