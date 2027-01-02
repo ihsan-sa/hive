@@ -1,5 +1,5 @@
 # Install the Hive, or update it, on Windows 10 or 11. One line, in PowerShell:
-#   irm <THIS-SITE>/install.ps1 | iex
+#   irm https://hivelab.ca/install.ps1 | iex
 # The Hive runs on Linux, so this makes a separate WSL 2 system called Hive. Agents work inside it as an ordinary user, so
 # its Windows drives and Windows programs are switched off for its users. Root inside could turn them back on.
 # Everything is inside one function, so a download cut short runs nothing, and "exit" would close your window: it returns instead.
@@ -8,7 +8,7 @@ function Install-Hive {
   $ProgressPreference = 'SilentlyContinue'
   $env:WSL_UTF8 = '1'
   [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
-  $site = '<THIS-SITE>'
+  $site = 'https://hivelab.ca'
   $distro = 'Hive'
   # Which Hive in the system: its Linux user. hive, or HIVE_USER=name for another one beside it (each has its own home, port and sign-in).
   $hu = if ($env:HIVE_USER) { "$env:HIVE_USER" } else { 'hive' }
@@ -373,14 +373,14 @@ ln -sf /dev/null /etc/systemd/system/wsl-pro.service
   # holds the system up once, for the icon clicked while the loop waits. The loop ends once the Hive is removed.
   $stay = 'wsl.exe -d ' + $distro + ' -u root --exec sleep infinity'
   # It also puts the Hive's notices on this screen, since the Hive has no way to Windows: every 15 minutes it looks whether the
-  # starter has touched ~/.h2/desktop-notice (starter.py desktop_notice). It reads no words from the Hive, only that exit code,
+  # starter has touched ~/.hive/desktop-notice (starter.py desktop_notice). It reads no words from the Hive, only that exit code,
   # shows the same fixed sentence, and at most one in 20 hours. With the desktop app open it stays quiet: the app shows its own.
   # And it looks every minute whether each Hive's page still answers on this PC. When WSL's port relay (wslrelay.exe) dies, WSL never
   # starts it again: the page stayed dead while the app inside was fine (GitHub's Windows, 2027-01-02). Only a restart of the Linux system
   # brings the relay back. That cuts off running agents, and the Hive picks them up again. So it restarts only after two misses in a row, only when
   # the page does answer inside, and only for a page that has answered here since the last such restart: a PC where it never can is left alone.
   # No quotes of either kind in $due: Windows PowerShell drops them on the way to wsl.exe.
-  $due = 's=/var/lib/hive-notice; find $s -mmin -1200 2>/dev/null | grep -q . && exit 1; for f in /home/*/.h2/desktop-notice; do test -f $f || continue; test -e $s && ! test $f -nt $s && continue; touch $s; exit 10; done; exit 1'
+  $due = 's=/var/lib/hive-notice; find $s -mmin -1200 2>/dev/null | grep -q . && exit 1; for f in /home/*/.hive/desktop-notice; do test -f $f || continue; test -e $s && ! test $f -nt $s && continue; touch $s; exit 10; done; exit 1'
   $keepBody = @(
     "`$ErrorActionPreference = 'Stop'",
     "`$first = `$false; `$one = New-Object Threading.Mutex(`$true, 'Local\HiveKeep', [ref]`$first)",
@@ -520,7 +520,7 @@ ln -sf /dev/null /etc/systemd/system/wsl-pro.service
   function Stage([string]$Name, [string]$Why) { $ui.stage = $Name; $ui.why = $Why; $ui.code = 1 }
   function Send-Stop {
     if (-not $ui.stage) { return }
-    $url = if ($env:HIVE_SHARE_URL) { $env:HIVE_SHARE_URL } else { '<THIS-REPORTS>' }
+    $url = if ($env:HIVE_SHARE_URL) { $env:HIVE_SHARE_URL } else { 'https://hive-reports.ihsan.cc/v1/report' }
     if ($url -notlike 'http*') { return }
     if ($env:HIVE_REPORT -eq '0') { return }
     if ($ui.stage -eq 'vm-install' -and $env:HIVE_REPORT -eq '1') { return }
@@ -541,7 +541,7 @@ ln -sf /dev/null /etc/systemd/system/wsl-pro.service
   # HIVE_REPORT=0 sends nothing, nor does a run the desktop app started (it counts its own). The Linux line inside tells its own end.
   function Send-Step {
     $how = if ($ui.restart) { 'restart' } elseif ($ui.stage -and $ui.stage -ne 'vm-install') { "failed-$($ui.stage)" } else { return }
-    $url = if ($env:HIVE_STEP_URL) { $env:HIVE_STEP_URL } else { '<THIS-SITE>/install-step' }
+    $url = if ($env:HIVE_STEP_URL) { $env:HIVE_STEP_URL } else { 'https://hivelab.ca/install-step' }
     if ($url -notlike 'http*' -or $env:HIVE_REPORT -eq '0' -or $env:HIVE_FROM_APP -eq '1') { return }
     $ErrorActionPreference = 'Continue'
     & curl.exe -fsS -m 5 -o NUL "$url/windows/$how" *> $null
