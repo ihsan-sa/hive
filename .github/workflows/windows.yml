@@ -5,16 +5,11 @@ jobs:
   keep:
     strategy:
       fail-fast: false
-      matrix:
-        include:
-          - { name: before, run: './diag.ps1 -Get plain' }
-          - { name: after, run: './diag.ps1 -Get fixed' }
-          - { name: release test, run: './win-test.ps1' }
-          - { name: release test again, run: './win-test.ps1' }
-    name: ${{ matrix.name }}
+      matrix: { copy: [1, 2, 3, 4] }
+    name: release test ${{ matrix.copy }}
     runs-on: windows-2025
-    timeout-minutes: 30
+    timeout-minutes: 20
     env: { BLOCK: 'on' }
     steps:
       - uses: actions/checkout@v4
-      - { name: run, shell: powershell, run: '${{ matrix.run }}' }
+      - { name: run, shell: powershell, timeout-minutes: 16, run: './win-test.ps1' }
