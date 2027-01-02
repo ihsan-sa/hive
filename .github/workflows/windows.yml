@@ -1,16 +1,18 @@
-name: windows page test
+name: windows keep test
 on: { push: { branches: [test-win-fix] } }
 permissions: { contents: read }
 jobs:
-  page:
+  keep:
     strategy:
       fail-fast: false
       matrix:
         include:
-          - { fault: relay, line: new, other: 'no', over: 'yes', n: 1 }
-          - { fault: relay, line: new, other: 'no', over: 'yes', n: 2 }
+          - { get: trace, gap: 0, n: 1 }
+          - { get: trace, gap: 0, n: 2 }
+          - { get: plain, gap: 0, n: 1 }
+          - { get: trace, gap: 20, n: 1 }
     runs-on: windows-2025
-    timeout-minutes: 30
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
-      - { name: page, timeout-minutes: 27, shell: powershell, run: './page-test.ps1 -Fault ${{ matrix.fault }} -Line ${{ matrix.line }} -Other ${{ matrix.other }} -Over ${{ matrix.over }}' }
+      - { name: keep, shell: powershell, run: './diag.ps1 -Get ${{ matrix.get }} -Gap ${{ matrix.gap }}' }

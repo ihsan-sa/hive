@@ -375,39 +375,67 @@ ln -sf /dev/null /etc/systemd/system/wsl-pro.service
   # It also puts the Hive's notices on this screen, since the Hive has no way to Windows: every 15 minutes it looks whether the
   # starter has touched ~/.hive/desktop-notice (starter.py desktop_notice). It reads no words from the Hive, only that exit code,
   # shows the same fixed sentence, and at most one in 20 hours. With the desktop app open it stays quiet: the app shows its own.
+  # And it looks every minute whether each Hive's page still answers on this PC. When WSL's port relay (wslrelay.exe) dies, WSL never
+  # starts it again: the page stayed dead while the app inside was fine, and restarting only this Linux system didn't help (GitHub's Windows,
+  # 2027-01-02). All of WSL has to stop. That cuts off running agents, and the Hive picks them up again. So it does it only after two misses in
+  # a row, when the page does answer inside and 15 seconds later still not here (after a freeze or an update both answer), at most once in
+  # 6 hours, and only for a page that has answered here since the last time: a PC where it never can is left alone. With another Linux system
+  # running (Docker Desktop is one), or a list of them it can't read, it stops nothing, since that work isn't ours: it tells the owner.
   # No quotes of either kind in $due: Windows PowerShell drops them on the way to wsl.exe.
   $due = 's=/var/lib/hive-notice; find $s -mmin -1200 2>/dev/null | grep -q . && exit 1; for f in /home/*/.hive/desktop-notice; do test -f $f || continue; test -e $s && ! test $f -nt $s && continue; touch $s; exit 10; done; exit 1'
   $keepBody = @(
+    "function L(`$m) { [IO.File]::AppendAllText('$base\keep-trace.txt', (Get-Date -Format 'HH:mm:ss.fff') + ' ' + `$PID + ' ' + `$m + [Environment]::NewLine) }",
+    "L 'script begins'",
     "`$ErrorActionPreference = 'Stop'",
     "`$first = `$false; `$one = New-Object Threading.Mutex(`$true, 'Local\HiveKeep', [ref]`$first)",
-    "if (-not `$first) { $stay; exit }",
+    "L ('first: ' + `$first)",
+    "if (-not `$first) { $stay; L ('stay ended ' + `$LASTEXITCODE); exit }",
     "`$ErrorActionPreference = 'Continue'; `$env:WSL_UTF8 = '1'",
-    "function Show-Notice {",
+    "function Show-Notice(`$head = 'Your Hive needs you', `$body = 'Its agents may have stopped, often because the Claude sign-in ended. Click the Hive icon on your Desktop.') {",
     "  try {",
     "    `$null = [Windows.UI.Notifications.ToastNotificationManager, Windows.UI.Notifications, ContentType = WindowsRuntime]",
     "    `$x = [Windows.UI.Notifications.ToastNotificationManager]::GetTemplateContent([Windows.UI.Notifications.ToastTemplateType]::ToastText02)",
     "    `$w = `$x.GetElementsByTagName('text')",
-    "    `$null = `$w.Item(0).AppendChild(`$x.CreateTextNode('Your Hive needs you'))",
-    "    `$null = `$w.Item(1).AppendChild(`$x.CreateTextNode('Its agents may have stopped, often because the Claude sign-in ended. Click the Hive icon on your Desktop.'))",
+    "    `$null = `$w.Item(0).AppendChild(`$x.CreateTextNode(`$head))",
+    "    `$null = `$w.Item(1).AppendChild(`$x.CreateTextNode(`$body))",
     "    `$app = '{1AC14E77-02E7-4E5D-B744-2EB1AE5198B7}\WindowsPowerShell\v1.0\powershell.exe'",
     "    [Windows.UI.Notifications.ToastNotificationManager]::CreateToastNotifier(`$app).Show([Windows.UI.Notifications.ToastNotification]::new(`$x))",
     "  } catch { }",
     "}",
+    "`$seen = @{}; `$ports = @()",
     "while (`$true) {",
-    "  `$up = Start-Process wsl.exe -ArgumentList '$($stay -replace '^wsl.exe ', '')' -NoNewWindow -PassThru",
-    "  while (`$up -and -not `$up.WaitForExit(900000)) {",
-    "    if (Get-Process -Name Hive -ErrorAction SilentlyContinue) { continue }",
+    "  `$up = Start-Process wsl.exe -ArgumentList '$($stay -replace '^wsl.exe ', '')' -NoNewWindow -PassThru; `$n = 0; `$miss = 0; `$again = `$false; L ('wsl started ' + `$up.Id)",
+    "  while (`$up -and -not `$up.WaitForExit(60000)) {",
+    "    if (`$n % 15 -eq 0) { `$ports = @(wsl.exe -d $distro -u root --exec cat /var/lib/hive/ports | ForEach-Object { if (`$_ -match '^\S+ (\d+)\s*`$') { `$Matches[1] } }) }",
+    "    `$n++; `$dead = @()",
+    "    foreach (`$p in `$ports) { curl.exe -s -m 5 --noproxy localhost -o NUL http://localhost:`$p/login; if (`$LASTEXITCODE -eq 0) { `$seen[`$p] = 1 } elseif (`$seen[`$p]) { `$dead += `$p } }",
+    "    if (`$dead) { `$miss++ } else { `$miss = 0 }",
+    "    if (`$miss -ge 2) {",
+    "      foreach (`$p in `$dead) { wsl.exe -d $distro -u root --exec curl -s -m 5 -o /dev/null http://127.0.0.1:`$p/login; if (`$LASTEXITCODE -eq 0) { Start-Sleep 15; curl.exe -s -m 5 --noproxy localhost -o NUL http://localhost:`$p/login; if (`$LASTEXITCODE -ne 0) { `$again = `$true } } }",
+    "      if (`$again) {",
+    "        `$seen = @{}; `$miss = 0",
+    "        `$run = @(wsl.exe -l --running -q | ForEach-Object { (`$_ -replace [char]0, '').Trim() } | Where-Object { `$_ }); `$last = `$PSCommandPath + '.restarted'",
+    "        `$not = if (`$run -notcontains '$distro') { 'the list of running Linux systems could not be read' } elseif (`$run | Where-Object { `$_ -ne '$distro' }) { 'another Linux system is running' } elseif ((Test-Path -LiteralPath `$last) -and (Get-Item -LiteralPath `$last).LastWriteTime -gt (Get-Date).AddHours(-6)) { 'WSL was restarted for this less than 6 hours ago' }",
+    "        `$did = if (`$not) { `$not + ', so nothing was restarted' } else { 'WSL was restarted' }",
+    "        try { Add-Content -LiteralPath (`$PSCommandPath + '.log') ((Get-Date -Format s) + ' the page did not answer on this PC and did inside: ' + `$did); if (-not `$not) { Set-Content -LiteralPath `$last 1 -ErrorAction Stop } } catch { `$not = 'no mark' }",
+    "        if (`$not) { `$again = `$false; Show-Notice 'Your Hive page lost its link to this PC' 'Your agents still run. Restart the PC to open the page again.' }",
+    "        else { wsl.exe -d $distro -u root --exec sync; wsl.exe --shutdown | Out-Null; break }",
+    "      }",
+    "    }",
+    "    if (`$n % 15 -or (Get-Process -Name Hive -ErrorAction SilentlyContinue)) { continue }",
     "    wsl.exe -d $distro -u root --exec sh -c '$due' | Out-Null",
     "    if (`$LASTEXITCODE -eq 10) { Show-Notice }",
     "  }",
+    "  L ('wsl ended ' + `$up.ExitCode + ' script there: ' + (Test-Path -LiteralPath `$PSCommandPath))",
     "  if (-not (Test-Path -LiteralPath `$PSCommandPath)) { exit }",
     "  `$have = @(wsl.exe -l -q | ForEach-Object { (`$_ -replace [char]0, '').Trim() })",
+    "  L ('list ' + `$LASTEXITCODE + ' [' + (`$have -join '|') + ']')",
     "  if (`$LASTEXITCODE -eq 0 -and `$have -notcontains '$distro') { exit }",
-    "  Start-Sleep 60",
+    "  if (-not `$again) { Start-Sleep 60 }",
     "}"
   )
   # A PC whose rules refuse script files keeps the plain process. No quotes in it: it goes into a shortcut and into a script.
-  $keep = '--headless powershell.exe -NoProfile -ExecutionPolicy Bypass -Command try { & $env:LOCALAPPDATA\Hive\bin\hive-keep.ps1 } catch { ' + $stay + ' }'
+  $keep = '--headless powershell.exe -NoProfile -ExecutionPolicy Bypass -Command try { & $env:LOCALAPPDATA\Hive\bin\hive-keep.ps1 } catch { $_ | Out-File -Append $env:LOCALAPPDATA\Hive\keep-catch.txt; ' + $stay + ' }'
   try { Set-Content -Encoding ASCII (Join-Path $bin 'hive-keep.ps1') $keepBody } catch { $keep = '--headless ' + $stay }
   $conhost = Join-Path $env:windir 'System32\conhost.exe'
   # A shortcut is saved under a plain path and then copied into place: Windows' shortcut maker can't write to a path with
@@ -426,6 +454,14 @@ ln -sf /dev/null /etc/systemd/system/wsl-pro.service
       Copy-Item -LiteralPath (Join-Path $tmp 'Hive.lnk') -Destination (Join-Path $to 'Hive.lnk') -Force
     } finally { Remove-Item -LiteralPath $tmp -Recurse -Force -ErrorAction SilentlyContinue }
   }
+  # Running this line again brings a new loop, and the old one still runs with the script it read when it began: the new one would step aside for it
+  # until the next sign-in. So the old one goes first. Only this sign-in's, and the system stays up in the seconds between.
+  try {
+    $here = (Get-Process -Id $PID).SessionId
+    Get-CimInstance Win32_Process -Filter "Name='powershell.exe'" -ErrorAction Stop |
+      Where-Object { $_.SessionId -eq $here -and $_.ProcessId -ne $PID -and $_.CommandLine -like '*\Hive\bin\hive-keep.ps1*' } |
+      ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction Stop; Wait-Process -Id $_.ProcessId -Timeout 20 -ErrorAction SilentlyContinue }   # gone before the new one asks for its name
+  } catch { }
   try { Start-Process $conhost -ArgumentList $keep } catch { Note "Couldn't keep the Hive running in the background: $_. It runs while a hive window is open." }
   try { Save-Link 'Startup' $conhost $keep } catch { Note "Couldn't set the Hive to start when you sign in: $_. After a restart, run hive open in a window." }
   # The Hive asks the owner of an older install to run this line again (update.py keep_note). This mark says it has been.
