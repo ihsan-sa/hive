@@ -1,5 +1,6 @@
-param([string]$Fault, [string]$Line, [string]$Other = 'no')
-# Does the page on the PC come back by itself when WSL's port relay dies, or after WSL was frozen for 90 s? No logins.
+param([string]$Fault, [string]$Line, [string]$Other = 'no', [string]$Over = 'no')
+# Does the page on the PC come back by itself when WSL's port relay dies, or after WSL was frozen for 150 s? No logins.
+# Needs live.ps1 (curl -fsSL https://hivelab.ca/install.ps1) or new.ps1 (core/dist/get.ps1 with <THIS-SITE>, <THIS-REPORTS> and ~/.h2 filled in) beside it, and workflow.yml as .github/workflows/windows.yml on a branch called test-win-page of ihsan-sa/hive.
 $env:WSL_UTF8 = '1'; $env:HIVE_ACCEPT = '1'; $env:HIVE_REPORT = '0'
 $ErrorActionPreference = 'Continue'
 Add-Type -TypeDefinition @'
@@ -40,6 +41,12 @@ function Back($name, $secs) {
   Write-Host "RESULT $name | $(if ($back) { "back after $first s" } else { "STILL DEAD after $secs s" }) | $s"
   return $back
 }
+# -Over yes: an owner's older Hive first (before.ps1, an older install line), its keep loop running, then the line under test over it.
+if ($Over -eq 'yes') {
+  Set-Content -Encoding UTF8 "$env:RUNNER_TEMP\before.ps1" (Get-Content -Raw -Encoding UTF8 'before.ps1')
+  & cmd.exe /c "powershell -NoProfile -ExecutionPolicy Bypass -File `"$env:RUNNER_TEMP\before.ps1`" > `"$env:RUNNER_TEMP\before.txt`" 2>&1"; Start-Sleep 70
+  Write-Host "RESULT older Hive in | its loop knows the page repair: $(Select-String -Quiet 'did not answer on this PC' "$env:LOCALAPPDATA\Hive\bin\hive-keep.ps1")"
+}
 Set-Content -Encoding UTF8 "$env:RUNNER_TEMP\inst.ps1" (Get-Content -Raw -Encoding UTF8 "$Line.ps1")
 & cmd.exe /c "powershell -NoProfile -ExecutionPolicy Bypass -File `"$env:RUNNER_TEMP\inst.ps1`" > `"$env:RUNNER_TEMP\inst.txt`" 2>&1"
 Get-Content "$env:RUNNER_TEMP\inst.txt" | Select-Object -Last 6 | ForEach-Object { "$_" -replace 'login#.*', 'login#...' } | Out-Host
@@ -50,6 +57,7 @@ $base = "$a" -replace '/login.*', ''; $port = ([uri]$base).Port; Write-Host "pag
 if (-not (Back 'before' 60)) { Write-Host 'RESULT the page never answered before the fault'; exit 1 }
 function Probe($w, $arg) { $c = 'echo IyBXaGF0IGEgcmVzdGFydGVkIExpbnV4IGxvb2tzIGxpa2UgdG8gdGhlIHN0YXJ0ZXI6IHRoZSBzYW1lIGJvb3QgaWQ/IHdhcyBhIHNlcnZpY2UgdG9sZCB0byBzdG9wLCBvciBqdXN0IGdvbmU/CmVjaG8gImJvb3QgaWQgJChjYXQgL3Byb2Mvc3lzL2tlcm5lbC9yYW5kb20vYm9vdF9pZCkgfCBwaWQgMSBiZWdhbiBhdCAkKGN1dCAtZCcgJyAtZjIyIC9wcm9jLzEvc3RhdCkgfCB0b2xkIHRvIHN0b3A6ICQoY2F0IC92YXIvdG1wL2dvdC10ZXJtIDI+L2Rldi9udWxsIHx8IGVjaG8gbm8pIgpybSAtZiAvdmFyL3RtcC9nb3QtdGVybQpbICIkMSIgIT0gc3RhcnQgXSB8fCBzeXN0ZW1kLXJ1biAtLXF1aWV0IC0tdW5pdCBwcm9iZS10ZXJtIHNoIC1jICd0cmFwICJkYXRlICslVCA+IC92YXIvdG1wL2dvdC10ZXJtOyBzeW5jOyBleGl0IDAiIFRFUk07IHdoaWxlIDo7IGRvIHNsZWVwIDE7IGRvbmUnCg== | base64 -d > /var/tmp/probe.sh; sh /var/tmp/probe.sh ' + $arg; Write-Host "RESULT $w | $(& wsl.exe -d Hive -u root --exec sh -c $c)" }
 Show-State 'before'
+Get-CimInstance Win32_Process -Filter "Name='powershell.exe'" | Where-Object { $_.CommandLine -match 'hive-keep' } | ForEach-Object { Write-Host "RESULT keep loop | pid $($_.ProcessId) since $($_.CreationDate.ToString('HH:mm:ss')), script written $((Get-Item "$env:LOCALAPPDATA\Hive\bin\hive-keep.ps1").LastWriteTime.ToString('HH:mm:ss'))" }
 Probe 'system before' 'start'
 if ($Other -eq 'yes') {
   # A second Linux system of the owner's, at work: as Docker Desktop's would be.
