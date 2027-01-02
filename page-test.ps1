@@ -49,6 +49,7 @@ $base = "$a" -replace '/login.*', ''; $port = ([uri]$base).Port; Write-Host "pag
 & wsl.exe --version | Select-Object -First 2 | Out-Host
 if (-not (Back 'before' 60)) { Write-Host 'RESULT the page never answered before the fault'; exit 1 }
 Show-State 'before'
+Start-Sleep 70
 if ($Fault -eq 'relay') {
   $r = @(Relays); if (-not $r.Count) { Write-Host 'RESULT no wslrelay.exe to kill'; exit 1 }
   $r | ForEach-Object { Write-Host "   killing $($_.ProcessId): $($_.CommandLine)"; Stop-Process -Id $_.ProcessId -Force }
@@ -65,6 +66,7 @@ if ($Fault -eq 'relay') {
 }
 $back = Back "after $Fault" 330
 Show-State 'after'
+Get-Content "$env:LOCALAPPDATA\Hive\bin\hive-keep.ps1.log" -ErrorAction SilentlyContinue | Out-Host
 Write-Host "RESULT inside WSL | page: $(In-Wsl)"
 if (-not $back) {
   # What would repair it? The mildest first.
