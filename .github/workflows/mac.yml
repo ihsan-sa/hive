@@ -43,7 +43,7 @@ jobs:
       run: tail -n 30 install.log | grep -v 'login#'; tail -n 25 "$HOME/.hive/keep.log" "$HOME/.hive/vm.log" "$HOME/.hive/lima/hive/ha.stderr.log" || true
   upgrade:
     if: contains(github.event.head_commit.message, '[upgrade]')
-    strategy: {fail-fast: false, matrix: {n: [1, 2]}}
+    strategy: {fail-fast: false, matrix: {n: [1, 2, 3]}}
     runs-on: macos-15-intel
     timeout-minutes: 70
     steps:

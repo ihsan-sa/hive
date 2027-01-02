@@ -278,18 +278,22 @@ dead() {
 down() { [ ! -e "$D/vm-off" ] || return 1; s=$("$L" list hive --format '{{.Status}}' 2>/dev/null); case "$s" in Stopped | Broken) ;; Running) dead ;; *) return 1 ;; esac; }
 # Run a script in the VM as root, its output in a file. seconds, file, script, its words.
 # A Mac has no timeout command. A VM that doesn't answer must not hold up the restart below.
+# A VM that dies during the looks here is a stopped one: begin again, or the repair's own waits keep it off for minutes more (4.5 minutes on a Mac runner).
 ask_vm() {
   end=$(($(date +%s) + $1)); o=$2; shift 2
   "$L" shell --workdir / hive sudo sh -c "$@" </dev/null > "$o" 2>/dev/null &
   p=$!
-  while kill -0 "$p" 2>/dev/null; do [ "$(date +%s)" -lt "$end" ] || { pkill -P "$p"; kill "$p"; } 2>/dev/null; sleep 1; done
+  while kill -0 "$p" 2>/dev/null; do
+    ! dead || { { pkill -P "$p"; kill "$p"; } 2>/dev/null; exec "$0"; }
+    [ "$(date +%s)" -lt "$end" ] || { pkill -P "$p"; kill "$p"; } 2>/dev/null; sleep 1
+  done
   [ ! -f "$o" ] || { tr -d '\r' < "$o" > "$o.t"; mv "$o.t" "$o"; }
 }
 # After the Mac slept, Lima's forward of the Hive's port can be dead while the app in the VM is fine (4 of 9 pauses on a Mac runner), and it stays dead.
 # So when a Hive's page doesn't answer here but does in the VM: restart Lima's guest agent, which makes Lima forward again, then that Hive's app.
 # It never restarts the VM, which would cut off the agents' work. A try that didn't help is made again after half an hour, and after 3 tries once a day.
 shut() { q=""; for i in "$@"; do curl -s -o /dev/null -m 5 "http://127.0.0.1:$i/login" || q="$q $i"; done; [ -n "$q" ]; }
-open_soon() { j=0; while shut "$@"; do j=$((j + 1)); [ "$j" -lt "$tries" ] || return 1; sleep 2; done; }
+open_soon() { j=0; while shut "$@"; do j=$((j + 1)); [ "$j" -lt "$tries" ] || return 1; ! dead || exec "$0"; sleep 2; done; }
 reach() {
   P="$D/keep.ports"; R="$D/keep.reach"
   [ "${s:-}" = Running ] || return 0
