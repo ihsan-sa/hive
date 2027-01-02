@@ -378,8 +378,9 @@ ln -sf /dev/null /etc/systemd/system/wsl-pro.service
   # And it looks every minute whether each Hive's page still answers on this PC. When WSL's port relay (wslrelay.exe) dies, WSL never
   # starts it again: the page stayed dead while the app inside was fine, and restarting only this Linux system didn't help (GitHub's Windows,
   # 2027-01-02). All of WSL has to stop. That cuts off running agents, and the Hive picks them up again. So it does it only after two misses in
-  # a row, only when the page does answer inside, and only for a page that has answered here since the last time: a PC where it never can is
-  # left alone. With another Linux system running (Docker Desktop is one) it stops nothing, since that work isn't ours: it tells the owner.
+  # a row, when the page does answer inside and 15 seconds later still not here (after a freeze or an update both answer), at most once in
+  # 6 hours, and only for a page that has answered here since the last time: a PC where it never can is left alone. With another Linux system
+  # running (Docker Desktop is one), or a list of them it can't read, it stops nothing, since that work isn't ours: it tells the owner.
   # No quotes of either kind in $due: Windows PowerShell drops them on the way to wsl.exe.
   $due = 's=/var/lib/hive-notice; find $s -mmin -1200 2>/dev/null | grep -q . && exit 1; for f in /home/*/.hive/desktop-notice; do test -f $f || continue; test -e $s && ! test $f -nt $s && continue; touch $s; exit 10; done; exit 1'
   $keepBody = @(
@@ -407,13 +408,14 @@ ln -sf /dev/null /etc/systemd/system/wsl-pro.service
     "    foreach (`$p in `$ports) { curl.exe -s -m 5 --noproxy localhost -o NUL http://localhost:`$p/login; if (`$LASTEXITCODE -eq 0) { `$seen[`$p] = 1 } elseif (`$seen[`$p]) { `$dead += `$p } }",
     "    if (`$dead) { `$miss++ } else { `$miss = 0 }",
     "    if (`$miss -ge 2) {",
-    "      foreach (`$p in `$dead) { wsl.exe -d $distro -u root --exec curl -s -m 5 -o /dev/null http://127.0.0.1:`$p/login; if (`$LASTEXITCODE -eq 0) { `$again = `$true } }",
+    "      foreach (`$p in `$dead) { wsl.exe -d $distro -u root --exec curl -s -m 5 -o /dev/null http://127.0.0.1:`$p/login; if (`$LASTEXITCODE -eq 0) { Start-Sleep 15; curl.exe -s -m 5 --noproxy localhost -o NUL http://localhost:`$p/login; if (`$LASTEXITCODE -ne 0) { `$again = `$true } } }",
     "      if (`$again) {",
     "        `$seen = @{}; `$miss = 0",
-    "        `$others = @(wsl.exe -l --running -q | ForEach-Object { (`$_ -replace [char]0, '').Trim() } | Where-Object { `$_ -and `$_ -ne '$distro' })",
-    "        `$did = if (`$others) { 'another Linux system is running, so nothing was restarted' } else { 'WSL was restarted' }",
-    "        try { Add-Content -LiteralPath (`$PSCommandPath + '.log') ((Get-Date -Format s) + ' the page did not answer on this PC and did inside: ' + `$did) } catch { }",
-    "        if (`$others) { `$again = `$false; Show-Notice 'Your Hive page lost its link to this PC' 'Your agents still run. Restart the PC to open the page again.' }",
+    "        `$run = @(wsl.exe -l --running -q | ForEach-Object { (`$_ -replace [char]0, '').Trim() } | Where-Object { `$_ }); `$last = `$PSCommandPath + '.restarted'",
+    "        `$not = if (`$run -notcontains '$distro') { 'the list of running Linux systems could not be read' } elseif (`$run | Where-Object { `$_ -ne '$distro' }) { 'another Linux system is running' } elseif ((Test-Path -LiteralPath `$last) -and (Get-Item -LiteralPath `$last).LastWriteTime -gt (Get-Date).AddHours(-6)) { 'WSL was restarted for this less than 6 hours ago' }",
+    "        `$did = if (`$not) { `$not + ', so nothing was restarted' } else { 'WSL was restarted' }",
+    "        try { Add-Content -LiteralPath (`$PSCommandPath + '.log') ((Get-Date -Format s) + ' the page did not answer on this PC and did inside: ' + `$did); if (-not `$not) { Set-Content -LiteralPath `$last 1 -ErrorAction Stop } } catch { `$not = 'no mark' }",
+    "        if (`$not) { `$again = `$false; Show-Notice 'Your Hive page lost its link to this PC' 'Your agents still run. Restart the PC to open the page again.' }",
     "        else { wsl.exe -d $distro -u root --exec sync; wsl.exe --shutdown | Out-Null; break }",
     "      }",
     "    }",

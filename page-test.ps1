@@ -67,12 +67,13 @@ if ($Fault -eq 'relay') {
   & hcsdiag.exe list | Out-Host
   foreach ($i in $ids) { Write-Host "   pause ${i}: $([Hcs]::Do($i, $true))" }
   $t = Get-Date; $during = Code; Write-Host "RESULT while frozen | page: $during"
-  $left = 90 - ((Get-Date) - $t).TotalSeconds; if ($left -gt 0) { Start-Sleep -Seconds $left }
-  Write-Host "RESULT at 90 s | page: $(Code)"
+  $left = 150 - ((Get-Date) - $t).TotalSeconds; if ($left -gt 0) { Start-Sleep -Seconds $left }
+  Write-Host "RESULT at 150 s | page: $(Code)"
   foreach ($i in $ids) { Write-Host "   resume ${i}: $([Hcs]::Do($i, $false))" }
   if ($during -eq '200') { Write-Host 'RESULT the freeze did not take, so this says nothing'; exit 1 }
 }
 $back = Back "after $Fault" 330
+if ($Fault -eq 'pause') { Start-Sleep 180; Write-Host "RESULT 3 minutes after the freeze | the loop restarted or told: $(Test-Path "$env:LOCALAPPDATA\Hive\bin\hive-keep.ps1.log") | page: $(Code)" }
 Show-State 'after'
 Probe 'system after' 'start'
 Get-Content "$env:LOCALAPPDATA\Hive\bin\hive-keep.ps1.log" -ErrorAction SilentlyContinue | Out-Host
