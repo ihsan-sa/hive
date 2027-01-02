@@ -468,8 +468,21 @@ let setupCheckin = null;
 
 // Finds the Hive and shows it (in every window on it); the setup screen if there's none or it won't start.
 let sorry = '';
+const upNow = () => (process.env.HIVE_APP_TEST === '1' && Number(process.env.HIVE_APP_UPTIME)) || require('os').uptime();
 async function open(installed = false, key = null) {
   const cmd = localCommand();
+  if (!cmd && !busy && !child) {
+    const m = store.extra.restart, then = lib.afterRestart(m, Date.now(), upNow());
+    if (then === 'wait') return void await showSetup('restart', 'again');
+    if (then === 'go') {
+      log('the computer has restarted: the install carries on');
+      // Kept until the install ends, so one cut off in the middle carries on too; n stops it going round for ever.
+      m.n = (m.n || 0) + 1; saveHives();
+      if (typeof m.checkin === 'boolean') setupCheckin = m.checkin;
+      return void await install(!!m.accept);
+    }
+    if (m) { delete store.extra.restart; saveHives(); }
+  }
   if (!cmd) { await showSetup('welcome'); firstShown(); lookForOld(); return void lookInWsl(); }
   await showSetup('starting');
   let url = key || cmd.url || null, said = '';
@@ -610,6 +623,10 @@ async function installRun(accept) {
   // "Done" with no Hive to show for it (Windows' installer ends the same way when it stops) is a stop: keep what it said on the screen.
   if (what === 'done' && !lib.openCommand(process.platform, process.env)) what = 'failed';
   installEnded(what);
+  // Windows has to restart first: what the person chose is kept, and the app (it starts at login) carries on by itself.
+  if (what === 'restart') store.extra.restart = { at: Date.now(), up: upNow(), n: (store.extra.restart || {}).n || 0, accept: !!accept, checkin: setupCheckin };
+  else if (what !== 'accept') delete store.extra.restart;
+  saveHives();
   if (what === 'done') {
     openPing = true;
     // The Hive's id, for the signed bar (step 1); an installer that prints none leaves the bar off.
@@ -1660,6 +1677,15 @@ ipcMain.on('forget-found', e => {
   hiveUrl = null; wslFound = null; clearInterval(watcher);
   if (W.chosen !== local || W.aside) choose(W, local);
   open();
+});
+// The restart screen's button. With /t 0 Windows closes programs the ordinary way: one with unsaved work can still stop it.
+ipcMain.on('restart-pc', e => {
+  if (!fromSetup(e) || localState[0] !== 'restart') return;
+  log('restart asked');
+  if (process.env.HIVE_APP_TEST === '1') { globalThis.restartAsked = true; return; }
+  if (process.platform !== 'win32') return;
+  const exe = path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'shutdown.exe');
+  spawn(exe, ['/r', '/t', '0'], { windowsHide: true, stdio: 'ignore' }).on('error', x => log('restart: ' + x.message)).on('exit', c => { if (c) log('restart: shutdown.exe ended ' + c); });
 });
 ipcMain.on('retry', e => { if (fromSetup(e)) open(); });
 // A path from the Hives screen: just the text, no log.

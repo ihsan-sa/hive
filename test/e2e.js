@@ -1748,7 +1748,7 @@ foreach ($k in 0x20, 0x10, 0x11) { [H.K]::keybd_event($k, 0, 2, [UIntPtr]::Zero)
   // A PC without WSL: the Windows installer turns it on and says to restart. The screen must say so, in plain words, and offer only Close.
   // (Stands in for it by the same words from the installer; the real words are in core/dist/get.ps1.)
   wipe(); needRestart = true;
-  ({ app, page } = await start());
+  ({ app, page } = await start({ HIVE_APP_UPTIME: '5000' }));
   await page.waitForFunction(() => document.querySelector('#title')?.textContent === 'Set up the Hive');
   await page.getByRole('button', { name: 'Install' }).click();
   if (!mac) {
@@ -1757,22 +1757,31 @@ foreach ($k in 0x20, 0x10, 0x11) { [H.K]::keybd_event($k, 0, 2, [UIntPtr]::Zero)
   }
   await page.waitForFunction(() => document.querySelector('#title')?.textContent === 'Restart Windows', null, { timeout: WAIT });
   const body = await page.locator('body').innerText();
-  assert.ok(body.includes('WSL 2') && body.includes('has to restart') && body.includes('open Hive again and press Install'), 'the restart words: ' + body);
-  assert.strictEqual(await page.getByRole('button').count(), 1); assert.ok(await page.getByRole('button', { name: 'Close' }).count(), 'only a Close button');
+  assert.ok(body.includes('WSL 2') && body.includes('has to restart') && body.includes('carries on by itself'), 'the restart words: ' + body);
+  assert.deepStrictEqual(await page.locator('#buttons button').allTextContents(), ['Restart now', 'Later']);
+  await page.getByRole('button', { name: 'Restart now' }).click();
+  for (let i = 0; i < 50 && !await app.evaluate(() => globalThis.restartAsked); i++) await new Promise(r => setTimeout(r, 100));
+  assert.ok(await app.evaluate(() => globalThis.restartAsked), 'Restart now asks Windows to restart');
   await page.screenshot({ path: path.join(shots, '6-restart.png') });
   console.log('ok no-wsl screen');
   await app.close();
 
-  // ... and after the restart: open the app again (WSL is there now), install carries on and reaches the Hive.
+  // ... opened again with no restart in between (Windows' Shut down can keep its state, and the uptime runs on): it says so.
   needRestart = false;
-  ({ app, page } = await start());
-  await page.waitForFunction(() => document.querySelector('#title')?.textContent === 'Set up the Hive');
-  await page.getByRole('button', { name: 'Install' }).click();
-  if (!mac) {
-    await page.waitForFunction(() => document.querySelector('#title')?.textContent === 'Before it installs');
-    await page.getByRole('button', { name: 'Accept and install' }).click();
-  }
+  ({ app, page } = await start({ HIVE_APP_UPTIME: '5600' }));
+  await page.waitForFunction(() => document.querySelector('#title')?.textContent === "Windows hasn't restarted yet", null, { timeout: WAIT });
+  assert.deepStrictEqual(await page.locator('#buttons button').allTextContents(), ['Restart now', 'Later', 'Install now anyway']);
+  await page.screenshot({ path: path.join(shots, '6-restart-again.png') });
+  console.log('ok not restarted yet');
+  await app.close();
+
+  // ... and after the restart: the app starts at login (WSL is there now), and the install carries on to the Hive with nothing pressed.
+  const ran = fs.readFileSync(path.join(home, 'checkins'), 'utf8').trim().split(/\r?\n/);
+  ({ app, page } = await start({ HIVE_APP_UPTIME: '20' }));
   await hive(app, undefined, WAIT + 10000);
+  const since = fs.readFileSync(path.join(home, 'checkins'), 'utf8').trim().split(/\r?\n/).slice(ran.length);
+  assert.deepStrictEqual(since, [ran.at(-1)], 'one install more, with the setup check-in as it was chosen: ' + since);
+  assert.ok(!JSON.parse(hivesJson()).restart, 'nothing left to carry on');
   console.log('ok after restart');
   await app.close();
 

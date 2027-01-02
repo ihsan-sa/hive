@@ -5,6 +5,7 @@ if (location.protocol === 'file:') contextBridge.exposeInMainWorld('hive', {
   install: (accept, checkin) => ipcRenderer.send('install', !!accept, typeof checkin === 'boolean' ? checkin : null),
   openFound: () => ipcRenderer.send('open-found'),
   forgetFound: () => ipcRenderer.send('forget-found'),
+  restartPc: () => ipcRenderer.send('restart-pc'),
   retry: () => ipcRenderer.send('retry'),
   // Linux: the Hive here has a user of its own. Sign in through the system's password box, or with the address its line prints.
   unlock: () => ipcRenderer.send('unlock'),

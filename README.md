@@ -27,6 +27,10 @@ Until the app is signed with a paid Apple certificate, the Mac refuses the first
 The older shortcut (right-click, Open) no longer works on macOS 15. For someone at ease in Terminal,
 `xattr -dr com.apple.quarantine /Applications/Hive.app` does the same as steps 1 and 2 (checked in the same run: the app then opens straight to "Set up the Hive").
 
+## When Windows has to restart
+A PC without WSL 2 has to restart in the middle of the install. The app keeps what the person chose (`restart` in `hives.json`) and starts at login, so after the restart the install carries on with nothing to press, twice at most.
+Opened again before a restart, it says Windows hasn't restarted yet: the computer's uptime has run on, as it can after Shut down. `lib.js` `afterRestart` decides; the record is dropped after 14 days.
+
 ## What the app asks hivelab.ca
 The app asks the site four things, each a fixed address with no id, no name and no log in it:
 - `/app-version.json` at each start, and once a day while the app runs, to tell you when a newer app is out. The daily ask's user agent ends in `HiveAppRunning/1`, so the site's counts don't take it for a start.
@@ -63,6 +67,7 @@ Before removing the app, switch off `Start Hive when you log in` on its Hives sc
 - `test/first.js`: the first screen in Chrome, at four window sizes: Install in view, the picture beside it, the reviewed consent words (`node test/first.js [picture folder]`).
 - `test/compat.js`: old and new together (Linux): a packaged app against a Hive release's own web app, run from a throwaway home (`HIVE_APP_BIN=APP HIVE_REL=RELEASE-DIR xvfb-run -a node test/compat.js`).
 - `test/wslfound.js`: on a throwaway Windows machine, a Hive already in a Linux system of the person's own is found, offered and opened by the packaged app, with the real wsl.exe. The Hive must still answer after the app quits, with one process keeping it up and no black console window on the screen.
+- `test/loginstart.js`: on a throwaway Windows machine, the command Windows keeps for the login starts the packaged app, and an install that waited for a restart carries on to the Hive. Pushing `[login only]` in the commit message runs only this.
 - `test/consoles.js`: lists the visible windows on Windows. A test using it first opens a window on purpose and must see it.
 - `test/wslkeep.js`: checks on Windows that the process the app starts keeps Linux up for 28 s, next to a try with nothing started, and lists any console window it leaves. Pushing `[wsl only]` in the commit message runs only the Windows Linux checks.
 - `test/smoke.js`: a packaged app starts and shows the setup screen; the workflow runs it on all three systems.

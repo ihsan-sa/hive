@@ -733,6 +733,20 @@ jobs:
       - run: node test/wslkeep.js
       - if: ${{ !cancelled() }}
         run: node test/wslfound.js dist/win-unpacked/Hive.exe
+  # Only the install carrying on after a Windows restart, by the command Windows runs at login (about 10 min): for a commit with
+  # [login only] in its message.
+  loginstart:
+    if: ${{ contains(github.event.head_commit.message, '[login only]') }}
+    runs-on: windows-latest
+    timeout-minutes: 40
+    env: { HIVE_APP_REAL: "1" }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - run: npm ci --no-audit --no-fund
+      - run: npx electron-builder --win dir --publish never
+      - run: node test/loginstart.js dist/win-unpacked/Hive.exe
   # Only an old Hive (v0.x) in the person's own Ubuntu, moved with the app's line and opened in the app (about 15 min): for a commit with
   # [old wsl only] in its message. With test/next-install.sh in the commit, that copy of the install line runs in place of the live one.
   wslold:

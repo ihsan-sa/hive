@@ -195,6 +195,19 @@ t('install results', () => {
   assert.strictEqual(lib.installResult(0, 'Step 3\nCould not download the system.', 'win32'), 'failed');
   assert.strictEqual(lib.installResult(0, 'The Hive is installed. This address is the key', 'win32'), 'done');
 });
+t('an install carries on after a Windows restart', () => {
+  const day = 86400000, at = 100 * day, kept = { at, up: 5000, n: 0 }, f = lib.afterRestart;
+  assert.strictEqual(f(kept, at + 60000, 5060), 'wait', 'reopened with no restart');
+  assert.strictEqual(f(kept, at + 3600000, 8600), 'wait', 'shut down and on again with the uptime running on');
+  assert.strictEqual(f(kept, at + 120000, 30), 'go', 'restarted');
+  assert.strictEqual(f(kept, at + 2 * day, 9000), 'go', 'restarted two days ago, up longer than before');
+  assert.strictEqual(f(kept, at - 3600000, 30), 'go', 'restarted, and the clock set back');
+  assert.strictEqual(f({ ...kept, n: 1 }, at + 120000, 30), 'go');
+  assert.strictEqual(f({ ...kept, n: 2 }, at + 120000, 30), '', 'not round for ever');
+  assert.strictEqual(f(kept, at + 15 * day, 30), '', 'too old');
+  for (const bad of [undefined, null, {}, 'x', { at: 'x', up: 1 }, { at }]) assert.strictEqual(f(bad, at, 30), '');
+});
+console.log('ok an install carries on after a Windows restart');
 t('remove one Hive (step 8.4)', () => {
   const l = lib.removeCommand('linux', {}, 'hive-work');
   assert.strictEqual(l.file, 'pkexec'); assert.strictEqual(l.args[0], '/usr/bin/env');
@@ -453,7 +466,7 @@ t('right-click menu: link, box, selection', () => {
   const fs = require('fs'), path = require('path');
   const page = fs.readFileSync(path.join(__dirname, '..', 'setup.html'), 'utf8'), main = fs.readFileSync(path.join(__dirname, '..', 'main.js'), 'utf8');
   const calls = page.match(/hive\.install\([^)]*\)/g);
-  assert.deepStrictEqual(calls.sort(), ['hive.install(false)', 'hive.install(false)', 'hive.install(false, checkinOn)', 'hive.install(true)'].sort(), calls.join(' '));
+  assert.deepStrictEqual(calls.sort(), ['hive.install(false)', 'hive.install(false)', 'hive.install(false)', 'hive.install(false, checkinOn)', 'hive.install(true)'].sort(), calls.join(' '));
   assert.ok(/let checkinOn = true;/.test(page) && /c\.type = 'checkbox'; c\.id = 'checkin'; c\.checked = checkinOn/.test(page), 'ticked by default');
   assert.ok(/Tell Hive's makers how far setup gets\./.test(page) && /even if you then choose to share nothing/.test(page) && /your address isn't kept/.test(page), 'the consent words');
   assert.ok(/ipcMain\.on\('install', \(e, accept, checkin\) => \{ if \(fromSetup\(e\)\) \{ if \(typeof checkin === 'boolean'\) setupCheckin = checkin;/.test(main), 'main keeps the box for the run');
