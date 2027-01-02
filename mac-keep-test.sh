@@ -17,6 +17,20 @@ why() {
 in_vm() { perl -e 'alarm shift; exec @ARGV' 400 "$L" shell --workdir / hive sudo sh -c "$1" </dev/null 2>&1 | grep -v 'LIMA_CIDATA'; }
 # The voice calls' background setup: running, ended (it left an exit code), stopped (neither) or none (never begun).
 voice() { in_vm 'cd /home/hive/.hive; p=$(cat voice-setup.pid 2>/dev/null); if [ -e voice-setup.rc ]; then echo ended; elif [ -n "$p" ] && grep -qs voice-setup /proc/$p/cmdline; then echo running; elif [ -e voice-setup.pid ] || [ -e /home/hive/.h2-voice-added ]; then echo stopped; else echo none; fi' | tail -n 1; }
+# The Mac's command link: Lima's ssh port, who listens on it, the shared ssh connection, and what Lima's network says it forwards.
+EP() { echo "$LIMA_HOME/hive/default_ep.sock"; }
+sshport() { awk '$1 == "Port" { print $2; exit }' "$LIMA_HOME/hive/ssh.config"; }
+link() {
+  P=$(sshport); echo "  port $P, listening: $(lsof -nP -iTCP:"$P" -sTCP:LISTEN 2>/dev/null | awk 'NR > 1 { print $1 "/" $2 }' | tr '\n' ' ')"
+  echo "  ssh shared connection: $(ssh -F "$LIMA_HOME/hive/ssh.config" -O check lima-hive 2>&1 | head -n 1)"
+  echo "  forwards: $(curl -s -m 5 --unix-socket "$(EP)" http://lima/services/forwarder/all 2>&1 | cut -c1-400)"
+  echo "  page: $(up && echo answers || echo silent); open files of the host agent: $(lsof -p "$(cat "$LIMA_HOME/hive/ha.pid" 2>/dev/null)" 2>/dev/null | wc -l | tr -d ' ')"
+  echo "  host agent's words on it:"; grep -iE 'ssh|usernet|expose|accept|forwarder|"level":"(error|warn|fatal)|panic|state change' "$LIMA_HOME/hive/ha.stderr.log" | grep -v 'login#' | tail -n 25 | cut -c1-300
+}
+relink() {
+  P=$(sshport)
+  for w in unexpose expose; do curl -s -m 5 --unix-socket "$(EP)" -d "{\"local\":\"127.0.0.1:$P\",\"remote\":\"192.168.5.15:22\",\"protocol\":\"tcp\"}" "http://lima/services/forwarder/$w"; echo "  $w: $?"; done
+}
 # The VM is up and the Hive isn't: what the web app's service says.
 inside() {
   echo "  == in the VM"
@@ -74,7 +88,21 @@ say "keeper: $(agents hive.keep)"; grep starting "$D/keep.log"
 # The kills cut off the voice calls' setup. The Hive takes it up again itself, once; two setups at once break each other up to v2.3.342, so this only starts one when none runs.
 say "voice setup after the kills: $(voice)"; in_vm 'cd /home/hive/.hive; ls -l voice*' | cut -c1-160
 own=yes; [ "$(voice)" != stopped ] || { own=no; in_vm 'sudo -u hive sh -c "cd; export PATH=\$HOME/.local/bin:\$PATH XDG_RUNTIME_DIR=/run/user/$(id -u hive); rm -f .hive/voice-setup.rc; nohup setsid sh -c \"echo \\\$\\\$ >.hive/voice-setup.pid; phone setup; echo \\\$? >.hive/voice-setup.rc\" >.hive/voice-setup.log 2>&1 </dev/null &"'; sleep 5; }
-t0=$(date +%s); while [ "$(voice)" = running ] && [ $(( $(date +%s) - t0 )) -lt 1500 ]; do sleep 20; done
+# "Can't reach the VM" is not "the setup stopped": run 53333587009 took one for the other on all three Macs. The command link (ssh) was refused there while the page's link lived.
+t0=$(date +%s); gone=0; lastlink=0
+while [ $(( $(date +%s) - t0 )) -lt 1500 ]; do
+  v=$(voice)
+  case "$v" in
+    running) ;;
+    ended | stopped | none) break ;;
+    *) gone=$((gone + 1)); [ "$gone" != 1 ] || { say "the command link is gone after $(( $(date +%s) - t0 )) s: $v"; link; }
+       [ "$gone" != 4 ] || { say "still gone after a minute; asking Lima's network to open the port again"; relink; say "then: $(voice)"; link; }
+       [ "$gone" -lt 9 ] || break ;;
+  esac
+  [ $(( $(date +%s) - lastlink )) -lt 120 ] || { lastlink=$(date +%s); say "  link: $(link | grep -E '^  (ssh|port)' | tr '\n' ' ')"; }
+  sleep 20
+done
+[ "$gone" = 0 ]; ok $? "the Mac's command link into the VM held (looks without an answer: $gone)"
 in_vm 'grep -qx 0 /home/hive/.hive/voice-setup.rc && ls /home/hive/modules/phone/models/voices-v1.0.bin >/dev/null && echo fine' | grep -q fine; rc=$?
 ok $rc "the voice setup ends well after the kills ($(( $(date +%s) - t0 )) s; started by the Hive itself: $own)"; [ $rc = 0 ] || in_vm 'tail -n 15 /home/hive/.hive/voice-setup.log; ls -l /home/hive/modules/phone/models' | cut -c1-220
 n=$(in_vm 'find /home/hive/modules/phone/models -type f -size 0 ! -name "*.lock" ! -name "*.incomplete" | wc -l' | tail -n 1 | tr -d ' '); [ "$n" = 0 ]; ok $? "empty voice files after it: $n"
